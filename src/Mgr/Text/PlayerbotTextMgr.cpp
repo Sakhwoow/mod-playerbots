@@ -5,6 +5,7 @@
  */
 
 #include "PlayerbotTextMgr.h"
+#include "PlayerbotsDatabase.h"
 #include "DatabaseEnv.h"
 #include "PlayerbotAIConfig.h"
 #include "QueryResult.h"    // Required due to a poor implementation by AC
@@ -66,7 +67,8 @@ void PlayerbotTextMgr::LoadBotTextChance()
 {
     if (botTextChance.empty())
     {
-        QueryResult results = PlayerbotsDatabase.Query("SELECT name, probability FROM ai_playerbot_texts_chance");
+        PlayerbotsDatabasePreparedStatement* stmt = PlayerbotsDatabase.GetPreparedStatement(PLAYERBOTS_SEL_TEXT_CHANCE);
+        PreparedQueryResult results = PlayerbotsDatabase.Query(stmt);
         if (results)
         {
             do

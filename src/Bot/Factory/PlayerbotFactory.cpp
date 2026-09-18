@@ -5,6 +5,7 @@
  */
 
 #include "PlayerbotFactory.h"
+#include "PlayerbotsDatabase.h"
 #include "AccountMgr.h"
 #include "CharacterCache.h"
 #include "AiFactory.h"
