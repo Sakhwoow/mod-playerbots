@@ -43,7 +43,7 @@ bool HyjalResetEncounterStatesAction::Execute(Event /*event*/)
         reset = true;
     }
 
-    reset |= archimondeAirBurstTargets.erase(bot->GetInstanceId()) > 0;
+    reset |= HyjalResetInstance(bot->GetInstanceId());
 
     // Nothing to reset is success: this runs every tick outside encounters, and a false return logs FAILED each time.
     return true;
