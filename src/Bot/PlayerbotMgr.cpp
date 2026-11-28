@@ -1825,7 +1825,7 @@ void PlayerbotMgr::OnPlayerLogin(Player* player)
     PlayerbotTextMgr::instance().AddLocalePriority(usedLocale);
 
     // Реальный игрок заходит — убираем тайтл бота на случай если остался от прошлой сессии
-    if (!session->IsBot())
+    if (!session->IsHeadless())
     {
         if (uint32 titleId = sPlayerbotAIConfig.botTitleId)
         {

@@ -4,6 +4,7 @@
  * or (at your option) any later version.
  */
 
+#include "PlayerbotsDatabase.h"
 #include "ArenaSeasonMgr.h"
 #include "ArenaTeam.h"
 #include "ArenaTeamFilter.h"
