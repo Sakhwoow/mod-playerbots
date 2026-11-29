@@ -26,7 +26,7 @@
 template <class T>
 void LoadList(std::string const value, T& list)
 {
-    std::vector<std::string> ids = split(value, ',');
+    std::vector<std::string> ids = Split(value, ',');
     for (std::vector<std::string>::iterator i = ids.begin(); i != ids.end(); i++)
     {
         uint32 id = atoi((*i).c_str());
@@ -39,7 +39,7 @@ void LoadList(std::string const value, T& list)
 template <class T>
 void LoadSet(std::string const value, T& set)
 {
-    std::vector<std::string> ids = split(value, ',');
+    std::vector<std::string> ids = Split(value, ',');
     for (std::vector<std::string>::iterator i = ids.begin(); i != ids.end(); i++)
     {
         uint32 id = atoi((*i).c_str());
@@ -52,7 +52,7 @@ void LoadSet(std::string const value, T& set)
 template <class T>
 void LoadListString(std::string const value, T& list)
 {
-    std::vector<std::string> strings = split(value, ',');
+    std::vector<std::string> strings = Split(value, ',');
     for (std::vector<std::string>::iterator i = strings.begin(); i != strings.end(); i++)
     {
         std::string const string = *i;
@@ -330,12 +330,12 @@ bool PlayerbotAIConfig::Initialize()
     RandomBotSayWithoutMaster = sConfigMgr->GetOption<bool>("Playerbots.RandomBotSayWithoutMaster", false);
     AnnounceConsumableUse = sConfigMgr->GetOption<bool>("Playerbots.AnnounceConsumableUse", true);
 
-    // broadcastChanceMaxValue is used in urand(1, broadcastChanceMaxValue) for broadcasts,
+    // BroadcastChanceMaxValue is used in urand(1, BroadcastChanceMaxValue) for broadcasts,
     // lowering it will increase the chance, setting it to 0 will disable broadcasts
     // for internal use, not intended to be change by the user
     BroadcastChanceMaxValue = EnableBroadcasts ? 30000 : 0;
 
-    // all broadcast chances should be in range 1-broadcastChanceMaxValue, value of 0 will disable this particular
+    // all broadcast chances should be in range 1-BroadcastChanceMaxValue, value of 0 will disable this particular
     // broadcast setting value to max does not guarantee the broadcast, as there are some internal randoms as well
     BroadcastToGuildGlobalChance = sConfigMgr->GetOption<int32>("Playerbots.BroadcastToGuildGlobalChance", 30000);
     BroadcastToWorldGlobalChance = sConfigMgr->GetOption<int32>("Playerbots.BroadcastToWorldGlobalChance", 30000);
@@ -442,7 +442,7 @@ bool PlayerbotAIConfig::Initialize()
     if (RandomBotMaxLevel > sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL))
         RandomBotMaxLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
 
-    // Bracket defaults (below) derive from randomBotMaxLevel, so this must run after it is read.
+    // Bracket defaults (below) derive from RandomBotMaxLevel, so this must run after it is read.
     LoadRandomBotLevelConfig();
 
     RandomBotTeleLowerLevel = sConfigMgr->GetOption<int32>("Playerbots.RandomBotTeleLowerLevel", 1);
@@ -477,9 +477,9 @@ bool PlayerbotAIConfig::Initialize()
             size_t commaPos = value.find(',');
             if (commaPos != std::string::npos)
             {
-                uint32 minLevel = atoi(value.substr(0, commaPos).c_str());
-                uint32 maxLevel = atoi(value.substr(commaPos + 1).c_str());
-                ZoneBrackets[zoneId] = std::make_pair(minLevel, maxLevel);
+                uint32 MinLevel = atoi(value.substr(0, commaPos).c_str());
+                uint32 MaxLevel = atoi(value.substr(commaPos + 1).c_str());
+                ZoneBrackets[zoneId] = std::make_pair(MinLevel, MaxLevel);
             }
         }
     }
@@ -527,8 +527,8 @@ bool PlayerbotAIConfig::Initialize()
                 continue;
             if (cls == 0 || cls >= MAX_CLASSES || cls == 10 || spec >= MAX_SPECNO || level >= MAX_LEVEL)
                 continue;
-            premadeSpecLink[cls][spec][level] = sConfigMgr->GetOption<std::string>(key, "", false);
-            parsedSpecLinkOrder[cls][spec][level] = ParseTempTalentsOrder(cls, premadeSpecLink[cls][spec][level]);
+            PremadeSpecLink[cls][spec][level] = sConfigMgr->GetOption<std::string>(key, "", false);
+            ParsedSpecLinkOrder[cls][spec][level] = ParseTempTalentsOrder(cls, PremadeSpecLink[cls][spec][level]);
         }
     }
 
@@ -547,12 +547,12 @@ bool PlayerbotAIConfig::Initialize()
             os.clear();
             os << "Playerbots.PremadeSpecGlyph." << cls << "." << spec;
             PremadeSpecGlyph[cls][spec] = sConfigMgr->GetOption<std::string>(os.str().c_str(), "", false);
-            std::vector<std::string> splitSpecGlyph = split(PremadeSpecGlyph[cls][spec], ',');
-            for (std::string& split : splitSpecGlyph)
+            std::vector<std::string> splitSpecGlyph = Split(PremadeSpecGlyph[cls][spec], ',');
+            for (std::string& Split : splitSpecGlyph)
             {
-                if (split.size() != 0)
+                if (Split.size() != 0)
                 {
-                    ParsedSpecGlyph[cls][spec].push_back(atoi(split.c_str()));
+                    ParsedSpecGlyph[cls][spec].push_back(atoi(Split.c_str()));
                 }
             }
         }
@@ -1042,7 +1042,7 @@ bool PlayerbotAIConfig::IsInRandomAccountList(uint32 id)
 
 bool PlayerbotAIConfig::IsRandomBotAccount(uint32 id)
 {
-    if (!randomBotAccounts.empty())
+    if (!RandomBotAccounts.empty())
         return IsInRandomAccountList(id);
 
     std::string accountName;
@@ -1050,7 +1050,7 @@ bool PlayerbotAIConfig::IsRandomBotAccount(uint32 id)
         return false;
 
     std::transform(accountName.begin(), accountName.end(), accountName.begin(), ::tolower);
-    std::string prefix = randomBotAccountPrefix;
+    std::string prefix = RandomBotAccountPrefix;
     std::transform(prefix.begin(), prefix.end(), prefix.begin(), ::tolower);
     return accountName.size() >= prefix.size() && accountName.substr(0, prefix.size()) == prefix;
 }
@@ -1205,8 +1205,8 @@ void PlayerbotAIConfig::LoadWorldBuff()
         while (std::getline(spellStream, token, ','))
         {
             try {
-                uint32 spellId = static_cast<uint32>(std::stoi(token));
-                WorldBuff wb = { spellId, ids[0], ids[1], ids[2], ids[3], ids[4] };
+                uint32 SpellId = static_cast<uint32>(std::stoi(token));
+                WorldBuff wb = { SpellId, ids[0], ids[1], ids[2], ids[3], ids[4] };
                 WorldBuffs.push_back(wb);
             } catch (...) {
                 LOG_ERROR("playerbots", "Invalid spell ID in [{}]", entry);
@@ -1228,7 +1228,7 @@ static std::vector<std::string> Split(std::string const& str, std::string const&
     {
         std::string temp = strs.substr(0, pos);
         res.push_back(temp);
-        // Remove the split string and split the remaining string
+        // Remove the Split string and Split the remaining string
         strs = strs.substr(pos + 1, strs.size());
         pos = strs.find(pattern);
     }
@@ -1272,7 +1272,7 @@ std::vector<std::vector<uint32>> PlayerbotAIConfig::ParseTempTalentsOrder(uint32
     }
 
     TabSpells const& spells = it->second;
-    std::vector<std::string> tab_links = split(tab_link, "-");
+    std::vector<std::string> tab_links = Split(tab_link, "-");
     std::vector<std::vector<std::vector<uint32>>> orders(3);
     for (int tab = 0; tab < 3; tab++)
     {
