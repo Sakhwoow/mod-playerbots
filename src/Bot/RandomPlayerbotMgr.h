@@ -275,6 +275,9 @@ private:
     float activityMod = 0.25;
     bool _isBotInitializing = true;
     bool _isBotLogging = true;
+    bool _botCountRolled = false;
+    time_t _nextScheduledCountUpdate = 0;
+    uint32 _rolledCountMode = 0;
     NewRpgStatistic rpgStasticTotal;
     CachedEvent* FindEvent(uint32 bot, std::string const& event);
     uint32 GetEventValue(uint32 bot, std::string const& event);
@@ -294,6 +297,9 @@ private:
     // std::unordered_map<uint32, time_t> _guildEnsureLastCheck;  // moved to mod-guild-bots
 
     uint32 AddRandomBots();
+    uint32 RemoveRandomBots();
+    uint32 GetScheduledBotCount();
+    bool IsRemovableBot(Player* bot);
     bool ProcessBot(uint32 bot);
     void ScheduleRandomize(uint32 bot, uint32 time);
     void RandomTeleport(Player* bot);
