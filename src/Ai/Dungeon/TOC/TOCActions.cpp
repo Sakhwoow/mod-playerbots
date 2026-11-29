@@ -671,7 +671,7 @@ Unit* ToCMountAction::FindMount(PlayerbotAI* botAI)
     GuidVector npcs = botAI->GetAiObjectContext()->GetValue<GuidVector>("nearest vehicles")->Get();
     for (GuidVector::iterator i = npcs.begin(); i != npcs.end(); i++)
     {
-        Unit* vehicleBase = botAI->GetUnit(*i);
+        Unit* vehicleBase = ai->GetUnit(*i);
         if (!vehicleBase)
             continue;
 
