@@ -1722,7 +1722,7 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
             // Arena team bots always stay online
             if (player && sPlayerbotAIConfig.IsArenaTeamBot(player->GetGUID()))
             {
-                SetEventValue(bot, "add", 1, sPlayerbotAIConfig.MaxRandomBotInWorldTime);
+                SetEventValue(bot, "add", 1, YEAR);
                 return false;
             }
 
@@ -1747,7 +1747,7 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
                         Player* realPlayer = ObjectAccessor::FindPlayer(member.Guid);
                         if (realPlayer && !IsRandomBot(realPlayer))
                         {
-                            SetEventValue(bot, "add", 1, sPlayerbotAIConfig.MaxRandomBotInWorldTime);
+                            SetEventValue(bot, "add", 1, YEAR);
                             return false;
                         }
                     }
@@ -1776,7 +1776,7 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
         AddPlayerBot(botGUID, 0);
         randomTime = urand(1, 2);
 
-        uint32 RandomBotUpdateInterval = (sPlayerbotAIConfig.randomBotTurboInit && _isBotInitializing) ? 1 : sPlayerbotAIConfig.RandomBotUpdateInterval;
+        uint32 randomBotUpdateInterval = (sPlayerbotAIConfig.randomBotTurboInit && _isBotInitializing) ? 1 : sPlayerbotAIConfig.RandomBotUpdateInterval;
         randomTime = urand(std::max(5, static_cast<int>(randomBotUpdateInterval * 0.5)),
                            std::max(12, static_cast<int>(randomBotUpdateInterval * 2)));
         SetEventValue(bot, "update", 1, randomTime);
@@ -3459,7 +3459,7 @@ void RandomPlayerbotMgr::EnsureArenaBotsOnline()
         uint32 charGuid = botGUID.GetCounter();
         currentBots.insert(charGuid);
 
-        SetEventValue(charGuid, "add", 1, sPlayerbotAIConfig.MaxRandomBotInWorldTime);
+        SetEventValue(charGuid, "add", 1, YEAR);
         AddPlayerBot(botGUID, 0);
 
         LOG_DEBUG("playerbots", "EnsureArenaBotsOnline: logging in arena bot {}", charGuid);
@@ -3491,7 +3491,7 @@ void RandomPlayerbotMgr::EnsurePlayerArenaBotsOnline(Player* player)
                 continue;
 
             currentBots.insert(charGuid);
-            SetEventValue(charGuid, "add", 1, sPlayerbotAIConfig.MaxRandomBotInWorldTime);
+            SetEventValue(charGuid, "add", 1, YEAR);
             AddPlayerBot(member.Guid, 0);
 
             LOG_DEBUG("playerbots", "EnsurePlayerArenaBotsOnline: bot {} online for player {}",

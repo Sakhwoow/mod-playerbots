@@ -1807,22 +1807,6 @@ static bool IsAboveTalentExpansionLimit(Player* bot, uint32 row, uint32 col)
     return false;
 }
 
-// LimitTalentsExpansion: up to level 60 rows 0-5 and the middle talent of row 6, up to 70 rows 0-7 and the
-// middle talent of row 8, as in InitTalentsByTemplate().
-static bool IsAboveTalentExpansionLimit(Player* bot, uint32 row, uint32 col)
-{
-    if (!sPlayerbotAIConfig.LimitTalentsExpansion)
-        return false;
-
-    if (bot->GetLevel() <= 60)
-        return row > 6 || (row == 6 && col != 1);
-
-    if (bot->GetLevel() <= 70)
-        return row > 8 || (row == 8 && col != 1);
-
-    return false;
-}
-
 void PlayerbotFactory::InitTalentsBySpecNo(Player* bot, int specNo, bool reset)
 {
     if (reset)

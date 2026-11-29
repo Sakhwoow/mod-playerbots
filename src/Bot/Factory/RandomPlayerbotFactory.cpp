@@ -820,8 +820,6 @@ void RandomPlayerbotFactory::CreateRandomBots()
     // Extra accounts in the pool are registered in randomBotAccounts but skipped for char creation.
     uint32 charsPerAccount = CalculateAvailableCharsPerAccount();
     uint32 neededRndBotAccounts = ((uint32)sPlayerbotAIConfig.MaxRandomBots + charsPerAccount - 1) / charsPerAccount;
-    if (sPlayerbotAIConfig.EnablePeriodicOnlineOffline)
-        neededRndBotAccounts = (uint32)std::ceil(neededRndBotAccounts * sPlayerbotAIConfig.PeriodicOnlineOfflineRatio);
     uint32 neededAccounts = neededRndBotAccounts + (uint32)sPlayerbotAIConfig.AddClassAccountPoolSize;
     uint32 accountsReadyForBots = 0;
 
