@@ -26,7 +26,7 @@
 template <class T>
 void LoadList(std::string const value, T& list)
 {
-    std::vector<std::string> ids = Split(value, ',');
+    std::vector<std::string> ids = split(value, ',');
     for (std::vector<std::string>::iterator i = ids.begin(); i != ids.end(); i++)
     {
         uint32 id = atoi((*i).c_str());
@@ -39,7 +39,7 @@ void LoadList(std::string const value, T& list)
 template <class T>
 void LoadSet(std::string const value, T& set)
 {
-    std::vector<std::string> ids = Split(value, ',');
+    std::vector<std::string> ids = split(value, ',');
     for (std::vector<std::string>::iterator i = ids.begin(); i != ids.end(); i++)
     {
         uint32 id = atoi((*i).c_str());
@@ -52,7 +52,7 @@ void LoadSet(std::string const value, T& set)
 template <class T>
 void LoadListString(std::string const value, T& list)
 {
-    std::vector<std::string> strings = Split(value, ',');
+    std::vector<std::string> strings = split(value, ',');
     for (std::vector<std::string>::iterator i = strings.begin(); i != strings.end(); i++)
     {
         std::string const string = *i;
@@ -547,7 +547,7 @@ bool PlayerbotAIConfig::Initialize()
             os.clear();
             os << "Playerbots.PremadeSpecGlyph." << cls << "." << spec;
             PremadeSpecGlyph[cls][spec] = sConfigMgr->GetOption<std::string>(os.str().c_str(), "", false);
-            std::vector<std::string> splitSpecGlyph = Split(PremadeSpecGlyph[cls][spec], ',');
+            std::vector<std::string> splitSpecGlyph = split(PremadeSpecGlyph[cls][spec], ',');
             for (std::string& Split : splitSpecGlyph)
             {
                 if (Split.size() != 0)
@@ -1215,7 +1215,7 @@ void PlayerbotAIConfig::LoadWorldBuff()
     }
 }
 
-static std::vector<std::string> Split(std::string const& str, std::string const& pattern)
+static std::vector<std::string> split(std::string const& str, std::string const& pattern)
 {
     std::vector<std::string> res;
     if (str == "")
@@ -1272,7 +1272,7 @@ std::vector<std::vector<uint32>> PlayerbotAIConfig::ParseTempTalentsOrder(uint32
     }
 
     TabSpells const& spells = it->second;
-    std::vector<std::string> tab_links = Split(tab_link, "-");
+    std::vector<std::string> tab_links = split(tab_link, "-");
     std::vector<std::vector<std::vector<uint32>>> orders(3);
     for (int tab = 0; tab < 3; tab++)
     {
