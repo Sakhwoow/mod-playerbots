@@ -48,8 +48,10 @@ bool ChangeNonCombatStrategyAction::Execute(Event event)
     std::string const text = event.getParam();
 
     uint32 account = bot->GetSession()->GetAccountId();
-    if (sPlayerbotAIConfig.IsInRandomAccountList(account) && botAI->GetMaster() &&
-        !botAI->GetMaster()->CanBeGameMaster())
+    Player* master = botAI->GetMaster();
+    // Random bots of the world keep their loot strategy; a bot in the master's own guild (guild bot) obeys like an altbot
+    bool const masterGuildBot = master && bot->GetGuildId() && bot->GetGuildId() == master->GetGuildId();
+    if (sPlayerbotAIConfig.IsInRandomAccountList(account) && master && !master->CanBeGameMaster() && !masterGuildBot)
     {
         if (text.find("loot") != std::string::npos)
         {
