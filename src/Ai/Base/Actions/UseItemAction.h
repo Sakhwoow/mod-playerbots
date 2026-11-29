@@ -17,8 +17,9 @@ class Unit;
 class UseItemAction : public Action
 {
 public:
-    UseItemAction(PlayerbotAI* botAI, std::string const name = "use", bool selfOnly = false)
-        : Action(botAI, name), selfOnly(selfOnly)
+    UseItemAction(PlayerbotAI* botAI, std::string const name = "use", bool selfOnly = false,
+                  std::string const itemName = "")
+        : Action(botAI, name), itemName(itemName.empty() ? name : itemName), selfOnly(selfOnly)
     {
     }
 
@@ -26,6 +27,7 @@ public:
     bool isPossible() override;
 
 protected:
+    std::string itemName;
     bool UseItemAuto(Item* item);
     bool UseItemOnGameObject(Item* item, ObjectGuid go);
     bool UseItemOnItem(Item* item, Item* itemTarget);
