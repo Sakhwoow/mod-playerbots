@@ -32,7 +32,7 @@ bool ReviveFromCorpseAction::Execute(Event event)
     if (!p.empty() && p.GetOpcode() == CMSG_RECLAIM_CORPSE && groupLeader && !corpse && bot->IsAlive())
     {
         if (ServerFacade::instance().IsDistanceLessThan(AI_VALUE2(float, "distance", "group leader"),
-                                              sPlayerbotAIConfig.farDistance))
+                                              sPlayerbotAIConfig.FarDistance))
         {
             if (!botAI->HasStrategy("follow", BOT_STATE_NON_COMBAT))
             {
@@ -54,7 +54,7 @@ bool ReviveFromCorpseAction::Execute(Event event)
     {
         if (!GET_PLAYERBOT_AI(groupLeader) && groupLeader->isDead() && groupLeader->GetCorpse() &&
             ServerFacade::instance().IsDistanceLessThan(AI_VALUE2(float, "distance", "group leader"),
-                                              sPlayerbotAIConfig.farDistance))
+                                              sPlayerbotAIConfig.FarDistance))
             return false;
     }
 
@@ -93,7 +93,7 @@ bool FindCorpseAction::Execute(Event /*event*/)
     // {
     //     if (!GET_PLAYERBOT_AI(groupLeader) &&
     //         ServerFacade::instance().IsDistanceLessThan(AI_VALUE2(float, "distance", "group leader"),
-    //         sPlayerbotAIConfig.farDistance)) return false;
+    //         sPlayerbotAIConfig.FarDistance)) return false;
     // }
 
     uint32 dCount = AI_VALUE(uint32, "death count");
@@ -128,7 +128,7 @@ bool FindCorpseAction::Execute(Event /*event*/)
     {
         if (moveToLeader)  // We are near group leader.
         {
-            if (botPos.fDist(leaderPos) < sPlayerbotAIConfig.spellDistance)
+            if (botPos.fDist(leaderPos) < sPlayerbotAIConfig.SpellDistance)
                 return false;
         }
         else if (deadTime > 8 * MINUTE)  // We have walked too long already.
@@ -143,7 +143,7 @@ bool FindCorpseAction::Execute(Event /*event*/)
     }
 
     // If we are getting close move to a save ressurrection spot instead of just the corpse.
-    if (corpseDist < sPlayerbotAIConfig.reactDistance)
+    if (corpseDist < sPlayerbotAIConfig.ReactDistance)
     {
         if (moveToLeader)
             moveToPos = leaderPos;
@@ -321,7 +321,7 @@ bool SpiritHealerAction::Execute(Event /*event*/)
     GraveyardStruct const* ClosestGrave =
         GetGrave(dCount > 10 || deadTime > 15 * MINUTE || AI_VALUE(uint8, "durability") < 10);
 
-    if (bot->GetDistance2d(ClosestGrave->x, ClosestGrave->y) < sPlayerbotAIConfig.sightDistance)
+    if (bot->GetDistance2d(ClosestGrave->x, ClosestGrave->y) < sPlayerbotAIConfig.SightDistance)
     {
         GuidVector npcs = AI_VALUE(GuidVector, "nearest npcs");
         for (GuidVector::iterator i = npcs.begin(); i != npcs.end(); i++)

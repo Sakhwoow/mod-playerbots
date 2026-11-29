@@ -36,7 +36,7 @@ bool LootAction::Execute(Event /*event*/)
         return true;
 
     LootObject const& lootObject =
-        AI_VALUE(LootObjectStack*, "available loot")->GetLoot(sPlayerbotAIConfig.lootDistance);
+        AI_VALUE(LootObjectStack*, "available loot")->GetLoot(sPlayerbotAIConfig.LootDistance);
 
     if (!prevLoot.IsEmpty() && prevLoot.guid != lootObject.guid)
     {
@@ -46,7 +46,7 @@ bool LootAction::Execute(Event /*event*/)
         // bot->GetSession()->HandleLootReleaseOpcode(packet);
     }
 
-    if (lootObject.guid.IsGameObject() && sPlayerbotAIConfig.disallowedGameObjects.contains(lootObject.guid.GetEntry()))
+    if (lootObject.guid.IsGameObject() && sPlayerbotAIConfig.DisallowedGameObjects.contains(lootObject.guid.GetEntry()))
     {
         return false;  // Game object ID is disallowed, so do not proceed
     }
@@ -59,7 +59,7 @@ bool LootAction::Execute(Event /*event*/)
 
 bool LootAction::isUseful()
 {
-    return sPlayerbotAIConfig.freeMethodLoot || !bot->GetGroup() || bot->GetGroup()->GetLootMethod() != FREE_FOR_ALL ||
+    return sPlayerbotAIConfig.FreeMethodLoot || !bot->GetGroup() || bot->GetGroup()->GetLootMethod() != FREE_FOR_ALL ||
            IsSelfBot(bot);
 }
 
@@ -115,14 +115,14 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
     if (bot->isMoving())
     {
         bot->StopMoving();
-        botAI->SetNextCheckDelay(sPlayerbotAIConfig.lootDelay);
+        botAI->SetNextCheckDelay(sPlayerbotAIConfig.LootDelay);
         return false;
     }
 
     if (bot->IsMounted())
     {
         bot->RemoveAurasByType(SPELL_AURA_MOUNTED);
-        botAI->SetNextCheckDelay(sPlayerbotAIConfig.reactDelay);
+        botAI->SetNextCheckDelay(sPlayerbotAIConfig.ReactDelay);
         return false;
     }
 
@@ -132,7 +132,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         *packet << lootObject.guid;
         bot->GetSession()->QueuePacket(packet);
         // bot->GetSession()->HandleLootOpcode(packet);
-        botAI->SetNextCheckDelay(sPlayerbotAIConfig.lootDelay);
+        botAI->SetNextCheckDelay(sPlayerbotAIConfig.LootDelay);
         return true;
     }
 
@@ -233,7 +233,7 @@ uint32 OpenLootAction::GetOpeningSpell(LootObject& lootObject, GameObject* go)
             return spellId;
     }
 
-    return sPlayerbotAIConfig.openGoSpell;
+    return sPlayerbotAIConfig.OpenGoSpell;
 }
 
 bool OpenLootAction::CanOpenLock(LootObject& lootObject, SpellInfo const* spellInfo, GameObject* /*go*/)
@@ -477,14 +477,14 @@ bool StoreLootAction::Execute(Event event)
         *packet << itemindex;
         bot->GetSession()->QueuePacket(packet);
         // bot->GetSession()->HandleAutostoreLootItemOpcode(packet);
-        botAI->SetNextCheckDelay(sPlayerbotAIConfig.lootDelay);
+        botAI->SetNextCheckDelay(sPlayerbotAIConfig.LootDelay);
 
         if (proto->Quality > ITEM_QUALITY_NORMAL && !urand(0, 50) &&
-            botAI->HasStrategy("emote", BOT_STATE_NON_COMBAT) && sPlayerbotAIConfig.randomBotEmote)
+            botAI->HasStrategy("emote", BOT_STATE_NON_COMBAT) && sPlayerbotAIConfig.RandomBotEmote)
             botAI->PlayEmote(TEXT_EMOTE_CHEER);
 
         if (proto->Quality >= ITEM_QUALITY_RARE && !urand(0, 1) && botAI->HasStrategy("emote", BOT_STATE_NON_COMBAT) &&
-            sPlayerbotAIConfig.randomBotEmote)
+            sPlayerbotAIConfig.RandomBotEmote)
             botAI->PlayEmote(TEXT_EMOTE_CHEER);
 
         BroadcastHelper::BroadcastLootingItem(botAI, bot, proto);
@@ -550,7 +550,7 @@ bool StoreLootAction::IsLootAllowed(uint32 itemid, PlayerbotAI* botAI)
             {
                 // if (AI_VALUE2(uint32, "item count", proto->Name1) < quest->RequiredItemCount[i])
                 // {
-                //     if (botAI->GetMaster() && sPlayerbotAIConfig.syncQuestWithPlayer)
+                //     if (botAI->GetMaster() && sPlayerbotAIConfig.SyncQuestWithPlayer)
                 //         return false; //Quest is autocomplete for the bot so no item needed.
                 // }
 

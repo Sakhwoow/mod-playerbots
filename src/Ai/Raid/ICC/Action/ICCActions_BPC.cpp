@@ -32,7 +32,7 @@ bool IccBpcKelesethTankAction::Execute(Event /*event*/)
         return false;
     }
 
-    if (!botAI->IsAssistTank(bot))
+    if (!PlayerbotAI::IsAssistTank(bot))
     {
         // Non-assist-tank: pull toward center if too far
         static float const CENTER_MOVE_THRESHOLD = 30.0f;
@@ -57,7 +57,7 @@ bool IccBpcKelesethTankAction::Execute(Event /*event*/)
         }
     }
 
-    if (!botAI->IsAssistTank(bot))
+    if (!PlayerbotAI::IsAssistTank(bot))
         return false;
 
     bool const isBossVictim = boss->GetVictim() == bot;
@@ -121,9 +121,9 @@ bool IccBpcKelesethTankAction::Execute(Event /*event*/)
 
 bool IccBpcMainTankAction::Execute(Event /*event*/)
 {
-    if (!botAI->IsMainTank(bot))
+    if (!PlayerbotAI::IsMainTank(bot))
     {
-        if (botAI->IsTank(bot))
+        if (PlayerbotAI::IsTank(bot))
             MarkEmpoweredPrince();
         return false;
     }
@@ -175,7 +175,7 @@ bool IccBpcMainTankAction::Execute(Event /*event*/)
     // lock a Ball of Flame / Kinetic Bomb onto the tank, breaking that mechanic.
 
     // Target marking for all tanks, called after main tank priority actions
-    if (botAI->IsTank(bot))
+    if (PlayerbotAI::IsTank(bot))
         MarkEmpoweredPrince();
 
     return false;
@@ -266,7 +266,7 @@ bool IccBpcEmpoweredVortexAction::MaintainRangedSpacing()
     static float const MOVE_INCREMENT = 3.0f;
     static float const ROOM_RADIUS = 33.0f;
 
-    bool const isRanged = botAI->IsRanged(bot) || botAI->IsHeal(bot);
+    bool const isRanged = PlayerbotAI::IsRanged(bot) || PlayerbotAI::IsHeal(bot);
     if (!isRanged)
         return false;
 
@@ -374,7 +374,7 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
     static float const SLOT_TOLERANCE = 2.0f;
     static float const MIN_SPACING = 13.0f;
 
-    if (botAI->IsTank(bot))
+    if (PlayerbotAI::IsTank(bot))
         return false;
 
     Unit* valanar = AI_VALUE2(Unit*, "find target", "prince valanar");
@@ -435,7 +435,7 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
         Player* member = itr->GetSource();
         if (!member || !member->IsAlive())
             continue;
-        if (botAI->IsTank(member))
+        if (PlayerbotAI::IsTank(member))
             continue;
         spreadBots.push_back(member);
     }
@@ -565,7 +565,7 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
 
 bool IccBpcKineticBombAction::Execute(Event /*event*/)
 {
-    if (!botAI->IsRangedDps(bot))
+    if (!PlayerbotAI::IsRangedDps(bot))
         return false;
 
     static float const MAX_HEIGHT_DIFF = 30.0f;
@@ -725,7 +725,7 @@ bool IccBpcBallOfFlameAction::Execute(Event /*event*/)
     if (!is25Man && infernoFlameUnit && infernoDist > 2.0f && infernoDist <= 10.0f && !hasInfernoFlame &&
         botAI->IsMelee(bot) && bot->GetExactDist2d(infernoFlameUnit) <= SOAK_REACH)
     {
-        if (!botAI->IsTank(bot) && infernoFlameUnit->GetVictim() != bot)
+        if (!PlayerbotAI::IsTank(bot) && infernoFlameUnit->GetVictim() != bot)
         {
             float flameX = infernoFlameUnit->GetPositionX();
             float flameY = infernoFlameUnit->GetPositionY();

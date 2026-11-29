@@ -371,7 +371,7 @@ ItemIds EquipAction::SelectInventoryItemsToEquip()
 bool EquipUpgradesPacketAction::Execute(Event event)
 {
     uint32 const acctIdEq = bot->GetSession()->GetAccountId();
-    if (!sPlayerbotAIConfig.autoEquipUpgradeLoot &&
+    if (!sPlayerbotAIConfig.AutoEquipUpgradeLoot &&
         !sRandomPlayerbotMgr.IsRandomBot(bot) &&
         !sRandomPlayerbotMgr.IsAccountType(acctIdEq, 3))
         return false;
