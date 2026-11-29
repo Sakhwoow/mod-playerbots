@@ -5,6 +5,7 @@
  */
 
 #include "GenericSpellActions.h"
+#include "SpellHistory.h"
 #include "ICCActions.h"
 #include "ICCScripts.h"
 #include "ICCTriggers.h"
@@ -1675,7 +1676,7 @@ bool IccPutricideAbominationAction::TryRegurgitate(Unit* abo, Unit* target)
     if (!spellId)
         return false;
 
-    if (abo->HasSpellCooldown(spellId))
+    if (abo->GetSpellHistory()->HasCooldown(spellId))
         return false;
 
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
@@ -1693,7 +1694,7 @@ bool IccPutricideAbominationAction::TryRegurgitate(Unit* abo, Unit* target)
     targets.SetUnitTarget(target);
     spell->prepare(&targets);
 
-    abo->AddSpellCooldown(spellId, 0, 1000);
+    abo->GetSpellHistory()->AddCooldown(spellId, 0, std::chrono::milliseconds(1000));
     return true;
 }
 
@@ -1714,11 +1715,11 @@ bool IccPutricideAbominationAction::TryEatOoze(Unit* abo, Unit* puddle)
     if (!spellId)
         return true;
 
-    if (abo->HasSpellCooldown(spellId))
+    if (abo->GetSpellHistory()->HasCooldown(spellId))
         return true;
 
     if (botAI->CanCastVehicleSpell(spellId, puddle) && botAI->CastVehicleSpell(spellId, puddle))
-        abo->AddSpellCooldown(spellId, 0, 1000);
+        abo->GetSpellHistory()->AddCooldown(spellId, 0, std::chrono::milliseconds(1000));
 
     return true;
 }
@@ -1788,10 +1789,10 @@ bool IccPutricideAbominationAction::Execute(Event /*event*/)
         if (abo)
         {
             uint32 msSpellId = AI_VALUE2(uint32, "vehicle spell id", "Mutated Slash");
-            if (msSpellId && !abo->HasSpellCooldown(msSpellId) && botAI->CanCastVehicleSpell(msSpellId, slashTarget) &&
+            if (msSpellId && !abo->GetSpellHistory()->HasCooldown(msSpellId) && botAI->CanCastVehicleSpell(msSpellId, slashTarget) &&
                 botAI->CastVehicleSpell(msSpellId, slashTarget))
             {
-                abo->AddSpellCooldown(msSpellId, 0, 1000);
+                abo->GetSpellHistory()->AddCooldown(msSpellId, 0, std::chrono::milliseconds(1000));
                 return true;
             }
         }

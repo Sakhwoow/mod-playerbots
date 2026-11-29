@@ -5,6 +5,7 @@
  */
 
 #include "RangeTriggers.h"
+#include "SpellHistory.h"
 #include "MoveSplineInit.h"
 #include "PlayerbotAIConfig.h"
 #include "Playerbots.h"
@@ -62,7 +63,7 @@ bool EnemyTooCloseForAutoShotTrigger::IsActive()
     if (!spellId)
         trapToCast = false;
 
-    if (spellId && bot->HasSpellCooldown(spellId))
+    if (spellId && bot->GetSpellHistory()->HasCooldown(spellId))
         trapToCast = false;
 
     return !trapToCast && (target->GetVictim() != bot || target->isFrozen() || target->HasRootAura()) &&

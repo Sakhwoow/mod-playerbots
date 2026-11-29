@@ -5,6 +5,7 @@
  */
 
 #include "SSCTriggers.h"
+#include "SpellHistory.h"
 #include "EncounterHelpers.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
@@ -305,7 +306,7 @@ bool LeotherasTheBlindTooManyChaosBlastStacksTrigger::IsActiveInEncounter()
         return false;
 
     if (bot->getClass() == CLASS_ROGUE &&
-        !bot->HasSpellCooldown(Id(SscSpells::SPELL_CLOAK_OF_SHADOWS)))
+        !bot->GetSpellHistory()->HasCooldown(Id(SscSpells::SPELL_CLOAK_OF_SHADOWS)))
     {
         return true;
     }
@@ -358,7 +359,7 @@ bool LeotherasTheBlindHunterShouldMisdirectDemonFormTrigger::IsActiveInEncounter
         return false;
 
     if (!bot->HasAura(Id(SscSpells::SPELL_MISDIRECTION_AURA)) &&
-        bot->HasSpellCooldown(Id(SscSpells::SPELL_MISDIRECTION)))
+        bot->GetSpellHistory()->HasCooldown(Id(SscSpells::SPELL_MISDIRECTION)))
     {
         return false;
     }

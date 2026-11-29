@@ -5,6 +5,7 @@
  */
 
 #include "EquipAction.h"
+#include "SpellHistory.h"
 #include "GenericSpellActions.h"
 #include "ICCActions.h"
 #include "ICCTriggers.h"
@@ -82,7 +83,7 @@ bool IccCannonFireAction::TryCastCannonSpell(uint32 spellId, Unit* target, Unit*
 
     if (botAI->CanCastVehicleSpell(spellId, target) && botAI->CastVehicleSpell(spellId, target))
     {
-        vehicleBase->AddSpellCooldown(spellId, 0, COOLDOWN_MS);
+        vehicleBase->GetSpellHistory()->AddCooldown(spellId, 0, std::chrono::milliseconds(COOLDOWN_MS));
         return true;
     }
 

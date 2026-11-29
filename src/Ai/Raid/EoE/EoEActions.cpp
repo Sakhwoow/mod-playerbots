@@ -5,6 +5,7 @@
  */
 
 #include "EoEActions.h"
+#include "SpellHistory.h"
 #include "EoETriggers.h"
 #include "Playerbots.h"
 
@@ -362,7 +363,7 @@ bool EoEDrakeAttackAction::CastDrakeSpellAction(Unit* target, uint32 spellId, ui
     if (botAI->CanCastVehicleSpell(spellId, target))
         if (botAI->CastVehicleSpell(spellId, target))
         {
-            vehicleBase->AddSpellCooldown(spellId, 0, cooldown);
+            vehicleBase->GetSpellHistory()->AddCooldown(spellId, 0, std::chrono::milliseconds(cooldown));
             return true;
         }
     return false;

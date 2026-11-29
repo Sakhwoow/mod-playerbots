@@ -5,6 +5,7 @@
  */
 
 #include "GenericBuffUtils.h"
+#include "SpellHistory.h"
 #include "AiObjectContext.h"
 #include "GameTime.h"
 #include "Group.h"
@@ -311,7 +312,7 @@ namespace ai::spell
 {
     bool HasSpellOrCategoryCooldown(Player* bot, uint32 spellId)
     {
-        if (bot->HasSpellCooldown(spellId))
+        if (bot->GetSpellHistory()->HasCooldown(spellId))
             return true;
 
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
@@ -322,9 +323,9 @@ namespace ai::spell
         if (!category)
             return false;
 
-        for (auto const& [cooldownSpellId, cooldown] : bot->GetSpellCooldownMap())
+        for (auto const& [cooldownSpellId, cooldown] : bot->GetSpellHistory()->GetSpellCooldowns())
         {
-            if (cooldown.category == category && bot->GetSpellCooldownDelay(cooldownSpellId) > 0)
+            if (cooldown.CategoryId == category && bot->GetSpellHistory()->GetRemainingCooldown(cooldownSpellId) > 0)
                 return true;
         }
 

@@ -8,6 +8,7 @@
 #define PLAYERBOTS_WARLOCKTRIGGERS_H
 
 #include "CureTriggers.h"
+#include "SpellHistory.h"
 #include "GenericTriggers.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
@@ -98,7 +99,7 @@ public:
 
         for (uint32 spellId : soulstoneSpellIds)
         {
-            if (!bot->HasSpellCooldown(spellId))
+            if (!bot->GetSpellHistory()->HasCooldown(spellId))
                 return true;  // Ready to use
         }
 

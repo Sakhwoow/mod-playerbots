@@ -5,6 +5,7 @@
  */
 
 #include "DruidTriggers.h"
+#include "SpellHistory.h"
 #include "DynamicObject.h"
 #include "Player.h"
 #include "Playerbots.h"
@@ -70,7 +71,7 @@ bool ProwlTrigger::IsActive()
         return false;
 
     uint32 const prowlId = AI_VALUE2(uint32, "spell id", "prowl");
-    if (bot->HasSpellCooldown(prowlId))
+    if (bot->GetSpellHistory()->HasCooldown(prowlId))
         return false;
 
     float distance = 30.f;
