@@ -5,6 +5,7 @@
  */
 
 #include "Aq40Actions.h"
+#include "SpellHistory.h"
 #include "Aq40Helpers.h"
 #include "EncounterHelpers.h"
 #include "MoveSpline.h"
@@ -538,7 +539,7 @@ bool EmperorVeklorWarlockVoidwalkerSacrificeAction::Execute(Event /*event*/)
     for (uint32 sacrifice : {47986u, 47985u, 27273u, 19443u, 19442u, 19441u, 19440u, 19438u, 7812u})
         if (pet->HasSpell(sacrifice))
         {
-            if (!pet->HasSpellCooldown(sacrifice))
+            if (!pet->GetSpellHistory()->HasCooldown(sacrifice))
                 pet->CastSpell(pet, sacrifice, false);
             break;
         }

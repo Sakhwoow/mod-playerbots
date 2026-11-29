@@ -5,6 +5,7 @@
  */
 
 #include "ShamanActions.h"
+#include "SpellHistory.h"
 #include "Action.h"
 #include "AttackersValue.h"
 #include "CellImpl.h"
@@ -65,7 +66,7 @@ bool CastThunderstormAction::isUseful()
         return true;
 
     uint32 const spellId = AI_VALUE2(uint32, "spell id", spell);
-    if (!spellId || bot->HasSpellCooldown(spellId))
+    if (!spellId || bot->GetSpellHistory()->HasCooldown(spellId))
         return false;
 
     // With nothing in the 10 yard blast there is nothing to knock away, and the spell still gives its mana back.
