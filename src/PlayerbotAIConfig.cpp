@@ -786,6 +786,7 @@ bool PlayerbotAIConfig::Initialize()
     LOG_INFO("server.loading", ">> TalentSpecs config loaded in {} ms", GetMSTimeDiffToNow(tsTimer));
 
     tsTimer = getMSTime();
+    RandomPlayerbotFactory::LoadLocalizedNameColumns();
     RandomPlayerbotFactory::CreateRandomBots();
     LOG_INFO("server.loading", ">> CreateRandomBots done in {} ms", GetMSTimeDiffToNow(tsTimer));
     if (World::IsStopped())
