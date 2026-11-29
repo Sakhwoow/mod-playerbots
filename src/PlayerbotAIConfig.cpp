@@ -289,8 +289,8 @@ bool PlayerbotAIConfig::Initialize()
 
     //////////////////////////// RS
 
-    RSBotDamageBonus = sConfigMgr->GetOption<int>("AiPlayerbot.RSBotDamageBonus", 0);
-    RSBotDamageTaken = sConfigMgr->GetOption<int>("AiPlayerbot.RSBotDamageTaken", 40);
+    RSBotDamageBonus = sConfigMgr->GetOption<int>("Playerbots.RSBotDamageBonus", 0);
+    RSBotDamageTaken = sConfigMgr->GetOption<int>("Playerbots.RSBotDamageTaken", 40);
 
     //////////////////////////// Professions
     ClassMatchingProfessionChance =
@@ -496,7 +496,7 @@ bool PlayerbotAIConfig::Initialize()
     // ~22 000 times, each triggering env-var string work; GetKeysByString reads the config
     // map once and we call GetOption only for keys that actually exist.
     {
-        static const std::string linkPrefix = "AiPlayerbot.PremadeSpecLink.";
+        static const std::string linkPrefix = "Playerbots.PremadeSpecLink.";
         for (std::string const& key : sConfigMgr->GetKeysByString(linkPrefix))
         {
             uint32 cls, spec, level;
@@ -840,8 +840,8 @@ bool PlayerbotAIConfig::Initialize()
     ExcludedHunterPetFamilies.clear();
     LoadList<std::vector<uint32>>(sConfigMgr->GetOption<std::string>("Playerbots.ExcludedHunterPetFamilies", ""), ExcludedHunterPetFamilies);
 
-    botTextLocale = sConfigMgr->GetOption<int32>("AiPlayerbot.BotTextLocale", -1);
-    botTitleId = sConfigMgr->GetOption<uint32>("AiPlayerbot.BotTitleId", 172);
+    botTextLocale = sConfigMgr->GetOption<int32>("Playerbots.BotTextLocale", -1);
+    botTitleId = sConfigMgr->GetOption<uint32>("Playerbots.BotTitleId", 172);
 
     LOG_INFO("server.loading", "---------------------------------------");
     LOG_INFO("server.loading", "       mod-playerbots initialized      ");

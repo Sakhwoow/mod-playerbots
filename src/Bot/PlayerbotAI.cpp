@@ -679,7 +679,7 @@ void PlayerbotAI::UpdateAIInternal([[maybe_unused]] uint32 elapsed, bool minimal
                 pmo->finish();
             return;
         }
-        m_instanceNonCombatThrottle = sPlayerbotAIConfig.reactDelay * 5;
+        m_instanceNonCombatThrottle = sPlayerbotAIConfig.ReactDelay * 5;
     }
     else
     {

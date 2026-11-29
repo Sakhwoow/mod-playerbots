@@ -102,11 +102,11 @@ Playerbots.RandomBotAccountCount = 0
 Playerbots.AddClassAccountPoolSize = 50
 
 # Seconds an AddClass bot may stay online without a group before it logs out (0 = never).
-AiPlayerbot.AddClassIdleLogoutSeconds = 0
+Playerbots.AddClassIdleLogoutSeconds = 0
 
 # AddClass characters that join a real guild are moved to a guild-bot (type 3) account while offline.
 # 0 = off, 1 = log only (dry run), 2 = move. Runs at startup and then every 5 minutes; only offline characters are moved.
-AiPlayerbot.AddClassGuildTransfer = 0
+Playerbots.AddClassGuildTransfer = 0
 
 # Prefix for created bot accounts (of any type).
 # Do not change this prefix while there are existing bot accounts.
@@ -163,13 +163,13 @@ Playerbots.KeepAltsInGroup = 0
 
 # Enable turbo mode on startup: fills bot pool as fast as possible (~2 min for 2200 bots).
 # Causes heavy login storms on restart. Disable on live servers (default 0).
-AiPlayerbot.RandomBotTurboInit = 0
+Playerbots.RandomBotTurboInit = 0
 
 # Auto-login all player alts as altbots on player login
 Playerbots.BotAutologin = 0
 
 # Delay in seconds between each altbot login when BotAutologin=1 (0 = all at once, default 2)
-AiPlayerbot.BotLoginStaggerDelaySec = 2
+Playerbots.BotLoginStaggerDelaySec = 2
 
 # Allow/deny inviting altbots from the player's account
 Playerbots.AllowAccountBots = 1
@@ -200,13 +200,13 @@ Playerbots.DeleteRandomBotGuilds = 0
 # Maximum number of random bots allowed in a real player guild (0 = unlimited).
 # Prevents players from mass-inviting bots to their guilds via addon or /ginvite.
 # Real players are never counted toward this limit.
-AiPlayerbot.MaxBotsInRealGuild = 50
+Playerbots.MaxBotsInRealGuild = 50
 
 # Minimum number of guild bots to keep online when a real player from that guild is logged in.
 # When a real player logs in, the system will prioritize logging in their guild bots up to this count,
 # displacing regular random bots from the pool if needed (total bot count stays within the global limit).
 # Set to 0 to disable (default).
-AiPlayerbot.GuildBotMinOnline = 0
+Playerbots.GuildBotMinOnline = 0
 
 # Randombots will invite players to groups/raids/guilds
 Playerbots.RandomBotInvitePlayer = 0
@@ -1276,14 +1276,14 @@ Playerbots.ExcludedHunterPetFamilies = ""
 # Forces bots to use a specific language for all chat messages from the ai_playerbot_texts table.
 # Set to -1 to auto-detect from online players (default).
 # Locale index values: 0=enUS, 1=koKR, 2=frFR, 3=deDE, 4=zhCN, 5=zhTW, 6=esES, 7=esMX, 8=ruRU
-# Example for Russian: AiPlayerbot.BotTextLocale = 8
-AiPlayerbot.BotTextLocale = -1
+# Example for Russian: Playerbots.BotTextLocale = 8
+Playerbots.BotTextLocale = -1
 
 # Title ID from CharTitles.dbc to assign to all bots so they are visually
 # distinguishable from real players in the world. 0 = disabled.
 # Custom entry ID 172 (Mask_ID 137) = "%s Бот" — requires chartitles_dbc SQL entry
 # and matching client CharTitles.dbc patch (zhTW locale column).
-AiPlayerbot.BotTitleId = 172
+Playerbots.BotTitleId = 172
 
 #
 #
@@ -2529,11 +2529,11 @@ Playerbots.EnableICCBuffs = 1
 #
 # Bonus damage dealt by bots (%). 0 = disabled.
 # Default: 0
-AiPlayerbot.RSBotDamageBonus = 0
+Playerbots.RSBotDamageBonus = 0
 
 # Damage reduction for tank bots (%). 0 = disabled.
 # Default: 40
-AiPlayerbot.RSBotDamageTaken = 40
+Playerbots.RSBotDamageTaken = 40
 
 #
 #

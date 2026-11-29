@@ -295,7 +295,7 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 /*elapsed*/, bool /*minimal*/)
     if (!sPlayerbotAIConfig.RandomBotAutologin || !sPlayerbotAIConfig.Enabled)
         return;
 
-    if (sPlayerbotAIConfig.randomBotConcentrateInPlayerZone)
+    if (sPlayerbotAIConfig.RandomBotConcentrateInPlayerZone)
         UpdatePlayerZones();
 
     /*if (sPlayerbotAIConfig.enablePrototypePerformanceDiff)
@@ -1549,7 +1549,7 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
             // Arena team bots always stay online
             if (player && sPlayerbotAIConfig.IsArenaTeamBot(player->GetGUID()))
             {
-                SetEventValue(bot, "add", 1, sPlayerbotAIConfig.maxRandomBotInWorldTime);
+                SetEventValue(bot, "add", 1, sPlayerbotAIConfig.MaxRandomBotInWorldTime);
                 return false;
             }
 
@@ -1574,7 +1574,7 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
                         Player* realPlayer = ObjectAccessor::FindPlayer(member.Guid);
                         if (realPlayer && !IsRandomBot(realPlayer))
                         {
-                            SetEventValue(bot, "add", 1, sPlayerbotAIConfig.maxRandomBotInWorldTime);
+                            SetEventValue(bot, "add", 1, sPlayerbotAIConfig.MaxRandomBotInWorldTime);
                             return false;
                         }
                     }
@@ -2079,10 +2079,10 @@ void RandomPlayerbotMgr::Init()
     PlayerbotsDatabase.DirectExecute("DELETE FROM playerbots_random_bots WHERE event = 'add'");
 
     // Pre-load arena team bot GUIDs so "always online" protection works before InitArenaTeam() runs
-    if (!sPlayerbotAIConfig.randomBotAccounts.empty())
+    if (!sPlayerbotAIConfig.RandomBotAccounts.empty())
     {
         std::string accountList;
-        for (uint32 acctId : sPlayerbotAIConfig.randomBotAccounts)
+        for (uint32 acctId : sPlayerbotAIConfig.RandomBotAccounts)
         {
             if (!accountList.empty())
                 accountList += ',';
@@ -2234,8 +2234,8 @@ std::vector<WorldLocation> RandomPlayerbotMgr::GetPlayerZoneTeleportLocations(st
                 continue;
         }
 
-        if (std::find(sPlayerbotAIConfig.randomBotMaps.begin(), sPlayerbotAIConfig.randomBotMaps.end(),
-                      loc.GetMapId()) == sPlayerbotAIConfig.randomBotMaps.end())
+        if (std::find(sPlayerbotAIConfig.RandomBotMaps.begin(), sPlayerbotAIConfig.RandomBotMaps.end(),
+                      loc.GetMapId()) == sPlayerbotAIConfig.RandomBotMaps.end())
             continue;
 
         if (botAI && !botAI->StarterLevelDistanceCheck(bot, loc, true))
@@ -3107,7 +3107,7 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player* const bot)
             uint8 cls = bot->getClass();
             for (uint32 i = 0; i < MAX_SPECNO; ++i)
             {
-                std::string const& specName = sPlayerbotAIConfig.premadeSpecName[cls][i];
+                std::string const& specName = sPlayerbotAIConfig.PremadeSpecName[cls][i];
                 if (!specName.empty() && specName.find("pvp") != std::string::npos)
                 {
                     SetValue(bot->GetGUID().GetCounter(), "specNo", i + 1);
@@ -3116,20 +3116,20 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player* const bot)
             }
         }
 
-        uint32 pvpGs = sPlayerbotAIConfig.autoGearScoreLimit == 0
+        uint32 pvpGs = sPlayerbotAIConfig.AutoGearScoreLimit == 0
             ? 0
-            : PlayerbotFactory::CalcMixedGearScore(sPlayerbotAIConfig.autoGearScoreLimit,
-                                                   sPlayerbotAIConfig.autoGearQualityLimit);
-        PlayerbotFactory factory(bot, bot->GetLevel(), sPlayerbotAIConfig.autoGearQualityLimit, pvpGs);
+            : PlayerbotFactory::CalcMixedGearScore(sPlayerbotAIConfig.AutoGearScoreLimit,
+                                                   sPlayerbotAIConfig.AutoGearQualityLimit);
+        PlayerbotFactory factory(bot, bot->GetLevel(), sPlayerbotAIConfig.AutoGearQualityLimit, pvpGs);
         factory.InitEquipment(false, true);
         factory.Refresh();
         LOG_INFO("playerbots", "Arena bot {} equipped with PVP gear on login", bot->GetName());
 
         // Remove this arena bot from any real player's friend list.
-        if (!sPlayerbotAIConfig.randomBotAccounts.empty())
+        if (!sPlayerbotAIConfig.RandomBotAccounts.empty())
         {
             std::string botAccountList;
-            for (uint32 acctId : sPlayerbotAIConfig.randomBotAccounts)
+            for (uint32 acctId : sPlayerbotAIConfig.RandomBotAccounts)
             {
                 if (!botAccountList.empty())
                     botAccountList += ',';
@@ -3164,7 +3164,7 @@ void RandomPlayerbotMgr::EnsureGuildBotsOnline(uint32 guildId, uint32 precompute
                     return false;
                 uint32 low = guid.GetCounter();
                 SetEventValue(low, "logout", 0, 0);
-                SetEventValue(low, "add", 1, sPlayerbotAIConfig.minRandomBotInWorldTime);
+                SetEventValue(low, "add", 1, sPlayerbotAIConfig.MinRandomBotInWorldTime);
                 return true;
             }),
         _pendingGuildBotLogouts.end());
@@ -3202,7 +3202,7 @@ void RandomPlayerbotMgr::EnsureGuildBotsOnline(uint32 guildId, uint32 precompute
         currentBots.insert(charGuid);
 
         SetEventValue(charGuid, "logout", 0, 0);
-        SetEventValue(charGuid, "add", 1, sPlayerbotAIConfig.minRandomBotInWorldTime);
+        SetEventValue(charGuid, "add", 1, sPlayerbotAIConfig.MinRandomBotInWorldTime);
         // Remove from pending logout queue so the stagger doesn't evict a bot we just re-added
         _pendingGuildBotLogouts.erase(
             std::remove(_pendingGuildBotLogouts.begin(), _pendingGuildBotLogouts.end(), botGUID),
@@ -3236,7 +3236,7 @@ void RandomPlayerbotMgr::EnsureArenaBotsOnline()
         uint32 charGuid = botGUID.GetCounter();
         currentBots.insert(charGuid);
 
-        SetEventValue(charGuid, "add", 1, sPlayerbotAIConfig.maxRandomBotInWorldTime);
+        SetEventValue(charGuid, "add", 1, sPlayerbotAIConfig.MaxRandomBotInWorldTime);
         AddPlayerBot(botGUID, 0);
 
         LOG_DEBUG("playerbots", "EnsureArenaBotsOnline: logging in arena bot {}", charGuid);
@@ -3268,7 +3268,7 @@ void RandomPlayerbotMgr::EnsurePlayerArenaBotsOnline(Player* player)
                 continue;
 
             currentBots.insert(charGuid);
-            SetEventValue(charGuid, "add", 1, sPlayerbotAIConfig.maxRandomBotInWorldTime);
+            SetEventValue(charGuid, "add", 1, sPlayerbotAIConfig.MaxRandomBotInWorldTime);
             AddPlayerBot(member.Guid, 0);
 
             LOG_DEBUG("playerbots", "EnsurePlayerArenaBotsOnline: bot {} online for player {}",

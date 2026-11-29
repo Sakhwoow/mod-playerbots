@@ -910,8 +910,8 @@ void PlayerbotFactory::Randomize(bool incremental)
         bot->GetLevel() < sPlayerbotAIConfig.EquipAndSpecPersistenceLevel)
     {
         uint32 existingSpec = sRandomPlayerbotMgr.GetValue(bot->GetGUID().GetCounter(), "specNo");
-        if (!sPlayerbotAIConfig.equipAndSpecPersistence || existingSpec == 0 ||
-            bot->GetLevel() < sPlayerbotAIConfig.equipAndSpecPersistenceLevel)
+        if (!sPlayerbotAIConfig.EquipAndSpecPersistence || existingSpec == 0 ||
+            bot->GetLevel() < sPlayerbotAIConfig.EquipAndSpecPersistenceLevel)
         {
             uint32 specIndex = InitTalentsTree();
             sRandomPlayerbotMgr.SetValue(bot->GetGUID().GetCounter(), "specNo", specIndex + 1);
@@ -1795,7 +1795,7 @@ uint32 PlayerbotFactory::InitTalentsTree(bool increment /*false*/, bool use_temp
 // middle talent of row 8, as in InitTalentsByTemplate().
 static bool IsAboveTalentExpansionLimit(Player* bot, uint32 row, uint32 col)
 {
-    if (!sPlayerbotAIConfig.limitTalentsExpansion)
+    if (!sPlayerbotAIConfig.LimitTalentsExpansion)
         return false;
 
     if (bot->GetLevel() <= 60)

@@ -382,7 +382,7 @@ uint32 RandomPlayerbotFactory::CalculateTotalAccountCount()
         "JOIN acore_auth.account a ON pat.account_id = a.id "
         "WHERE a.username LIKE '{}%' "
         "GROUP BY pat.account_type",
-        sPlayerbotAIConfig.randomBotAccountPrefix);
+        sPlayerbotAIConfig.RandomBotAccountPrefix);
     if (typeCheck)
     {
         do
@@ -400,7 +400,7 @@ uint32 RandomPlayerbotFactory::CalculateTotalAccountCount()
     // Use actual rndbot* account count from auth as the real pool size.
     QueryResult authCount = LoginDatabase.Query(
         "SELECT COUNT(*) FROM account WHERE username LIKE '{}%'",
-        sPlayerbotAIConfig.randomBotAccountPrefix);
+        sPlayerbotAIConfig.RandomBotAccountPrefix);
     uint32 existingTotal = authCount ? authCount->Fetch()[0].Get<uint32>() : 0;
 
     // Determine divisor based on Death Knight availability and requested A&H faction ratio
@@ -734,7 +734,7 @@ void RandomPlayerbotFactory::CreateRandomBots()
     {
         QueryResult res = LoginDatabase.Query(
             "SELECT LOWER(username) FROM account WHERE username LIKE '{}%'",
-            sPlayerbotAIConfig.randomBotAccountPrefix);
+            sPlayerbotAIConfig.RandomBotAccountPrefix);
         if (res)
         {
             do
@@ -792,10 +792,10 @@ void RandomPlayerbotFactory::CreateRandomBots()
     // Only create characters for accounts that are actually needed as active bots.
     // Extra accounts in the pool are registered in randomBotAccounts but skipped for char creation.
     uint32 charsPerAccount = CalculateAvailableCharsPerAccount();
-    uint32 neededRndBotAccounts = ((uint32)sPlayerbotAIConfig.maxRandomBots + charsPerAccount - 1) / charsPerAccount;
-    if (sPlayerbotAIConfig.enablePeriodicOnlineOffline)
-        neededRndBotAccounts = (uint32)std::ceil(neededRndBotAccounts * sPlayerbotAIConfig.periodicOnlineOfflineRatio);
-    uint32 neededAccounts = neededRndBotAccounts + (uint32)sPlayerbotAIConfig.addClassAccountPoolSize;
+    uint32 neededRndBotAccounts = ((uint32)sPlayerbotAIConfig.MaxRandomBots + charsPerAccount - 1) / charsPerAccount;
+    if (sPlayerbotAIConfig.EnablePeriodicOnlineOffline)
+        neededRndBotAccounts = (uint32)std::ceil(neededRndBotAccounts * sPlayerbotAIConfig.PeriodicOnlineOfflineRatio);
+    uint32 neededAccounts = neededRndBotAccounts + (uint32)sPlayerbotAIConfig.AddClassAccountPoolSize;
     uint32 accountsReadyForBots = 0;
 
     // Random (type 1) and AddClass (type 2) accounts are typed before this runs (from the previous start).
@@ -823,7 +823,7 @@ void RandomPlayerbotFactory::CreateRandomBots()
             "WHERE a.username LIKE '{}%' "
             "GROUP BY a.id, a.username",
             loginDBName,
-            sPlayerbotAIConfig.randomBotAccountPrefix);
+            sPlayerbotAIConfig.RandomBotAccountPrefix);
         if (res)
         {
             do
