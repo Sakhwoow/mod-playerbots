@@ -5,6 +5,7 @@
  */
 
 #include "KaraActions.h"
+#include "SpellHistory.h"
 #include "EncounterHelpers.h"
 #include "KaraHelpers.h"
 #include "ObjectAccessor.h"
@@ -522,7 +523,7 @@ bool BigBadWolfRedHoodUseEscapeAbilityAction::isUseful()
 bool BigBadWolfRedHoodUseEscapeAbilityAction::Execute(Event /*event*/)
 {
     if (bot->getClass() == CLASS_HUNTER &&
-        !bot->HasSpellCooldown(Id(KaraSpells::SPELL_FEIGN_DEATH)))
+        !bot->GetSpellHistory()->HasCooldown(Id(KaraSpells::SPELL_FEIGN_DEATH)))
     {
         return botAI->CanCastSpell(Id(KaraSpells::SPELL_FEIGN_DEATH), bot) &&
             botAI->CastSpell(Id(KaraSpells::SPELL_FEIGN_DEATH), bot);

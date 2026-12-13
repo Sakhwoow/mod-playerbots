@@ -5,6 +5,7 @@
  */
 
 #include "KaraHelpers.h"
+#include "SpellHistory.h"
 #include "CellImpl.h"
 #include "DynamicObject.h"
 #include "EncounterHelpers.h"
@@ -175,7 +176,7 @@ float GetManaWarpStunReach(PlayerbotAI* botAI)
     {
         uint32 const spellId =
             botAI->GetAiObjectContext()->GetValue<uint32>("spell id", spell)->Get();
-        return spellId && !bot->HasSpellCooldown(spellId);
+        return spellId && !bot->GetSpellHistory()->HasCooldown(spellId);
     };
 
     float reach = 0.0f;
