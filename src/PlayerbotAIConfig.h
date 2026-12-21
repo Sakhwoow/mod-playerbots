@@ -422,6 +422,7 @@ public:
     uint32 RandomBotArenaTeam3v3Count;
     uint32 RandomBotArenaTeam5v5Count;
     bool DeleteRandomBotArenaTeams;
+    bool RandomBotArenaTeamRecruit;
     std::vector<uint32> randomBotArenaTeams;
     std::unordered_set<uint64> randomBotArenaTeamMemberGuids;
 

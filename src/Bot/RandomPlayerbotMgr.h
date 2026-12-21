@@ -154,6 +154,7 @@ public:
     // void EnsureGuildBotsOnline(uint32 guildId, uint32 precomputedCount = UINT32_MAX);  // moved to mod-guild-bots
     // void EnsureGuildBotsOffline(uint32 guildId);                                       // moved to mod-guild-bots
     void EnsureArenaBotsOnline();
+    void RecruitArenaTeamBots();
     void EnsurePlayerArenaBotsOnline(Player* player);
     void QueuePersonalBotLogout(WorldSession* session);
     void ProcessPendingLogouts();

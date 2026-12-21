@@ -301,6 +301,8 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 /*elapsed*/, bool /*minimal*/)
     if (sPlayerbotAIConfig.RandomBotConcentrateInPlayerZone)
         UpdatePlayerZones();
 
+    RecruitArenaTeamBots();
+
     /*if (sPlayerbotAIConfig.enablePrototypePerformanceDiff)
     {
         LOG_INFO("playerbots", "---------------------------------------");
@@ -3464,6 +3466,76 @@ void RandomPlayerbotMgr::EnsureArenaBotsOnline()
 
         LOG_DEBUG("playerbots", "EnsureArenaBotsOnline: logging in arena bot {}", charGuid);
     }
+}
+
+// Arena team bots join a team only at login (AssignBotToArenaTeam), so after the teams were deleted or on a realm
+// where few online bots have max level the pool stays small. Bring offline max-level bots without a team online:
+// their login assigns them to a team (or creates one while below the configured counts).
+void RandomPlayerbotMgr::RecruitArenaTeamBots()
+{
+    static uint32 constexpr RECRUIT_INTERVAL_MS = 60 * IN_MILLISECONDS;
+    static uint32 constexpr RECRUIT_BATCH = 25;
+    static uint32 constexpr RECRUIT_LOGIN_SECONDS = HOUR;
+    static uint32 lastRecruitTime = 0;
+    static uint32 totalRecruited = 0;
+
+    if (!sPlayerbotAIConfig.RandomBotArenaTeamRecruit || sPlayerbotAIConfig.RandomBotAccounts.empty())
+        return;
+
+    uint32 const now = getMSTime();
+    if (lastRecruitTime && getMSTimeDiff(lastRecruitTime, now) < RECRUIT_INTERVAL_MS)
+        return;
+    lastRecruitTime = now;
+
+    uint32 const deficit = RandomPlayerbotFactory::GetBotArenaMemberDeficit();
+    if (!deficit)
+        return;
+
+    // Hard cap so a faction or bracket mismatch cannot pull bots online forever
+    uint32 const configuredSeats = sPlayerbotAIConfig.RandomBotArenaTeam2v2Count * 2 +
+                                   sPlayerbotAIConfig.RandomBotArenaTeam3v3Count * 3 +
+                                   sPlayerbotAIConfig.RandomBotArenaTeam5v5Count * 5;
+    if (totalRecruited >= configuredSeats * 4)
+        return;
+
+    uint32 const wanted = std::min({deficit, RECRUIT_BATCH, configuredSeats * 4 - totalRecruited});
+
+    std::string accountList;
+    for (uint32 acctId : sPlayerbotAIConfig.RandomBotAccounts)
+    {
+        if (!accountList.empty())
+            accountList += ',';
+        accountList += std::to_string(acctId);
+    }
+
+    // Same level gate as AssignBotToArenaTeam: at least 70, and the realm's bot max level when that is higher
+    uint32 const minLevel = std::max<uint32>(70, sPlayerbotAIConfig.RandomBotMaxLevel);
+
+    QueryResult result = CharacterDatabase.Query(
+        "SELECT c.guid FROM characters c WHERE c.account IN ({}) AND c.level >= {} AND c.online = 0 "
+        "AND c.guid NOT IN (SELECT guid FROM arena_team_member) ORDER BY RAND() LIMIT {}",
+        accountList, minLevel, wanted);
+    if (!result)
+        return;
+
+    uint32 recruited = 0;
+    do
+    {
+        uint32 const charGuid = result->Fetch()[0].Get<uint32>();
+        ObjectGuid const botGUID = ObjectGuid::Create<HighGuid::Player>(charGuid);
+        if (currentBots.count(charGuid) || GetPlayerBot(botGUID) || ObjectAccessor::FindConnectedPlayer(botGUID))
+            continue;
+
+        currentBots.insert(charGuid);
+        // Short lease: a recruit that finds no free seat (other faction or bracket) logs out again after it
+        SetEventValue(charGuid, "add", 1, RECRUIT_LOGIN_SECONDS);
+        AddPlayerBot(botGUID, 0);
+        ++recruited;
+    } while (result->NextRow());
+
+    totalRecruited += recruited;
+    LOG_INFO("playerbots", "Arena recruit: deficit {} seats, logged in {} bots without team (total {})", deficit,
+             recruited, totalRecruited);
 }
 
 void RandomPlayerbotMgr::EnsurePlayerArenaBotsOnline(Player* player)

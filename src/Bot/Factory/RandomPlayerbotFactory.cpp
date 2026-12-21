@@ -1235,6 +1235,37 @@ uint32 RandomPlayerbotFactory::GetBotArenaTeamCount(ArenaType type)
     return it != _botArenaTeamRegistry.end() ? static_cast<uint32>(it->second.size()) : 0;
 }
 
+uint32 RandomPlayerbotFactory::GetBotArenaMemberDeficit()
+{
+    uint32 deficit = 0;
+    for (auto const& [type, target] : _configTargets)
+    {
+        uint32 const capacity = static_cast<uint32>(type);
+        uint32 count = 0;
+
+        auto it = _botArenaTeamRegistry.find(type);
+        if (it != _botArenaTeamRegistry.end())
+        {
+            for (uint32 teamId : it->second)
+            {
+                ArenaTeam* team = sArenaTeamMgr->GetArenaTeamById(teamId);
+                if (!team)
+                    continue;
+
+                ++count;
+                uint32 const members = team->GetMembersSize();
+                if (members < capacity)
+                    deficit += capacity - members;
+            }
+        }
+
+        if (count < target)
+            deficit += (target - count) * capacity;
+    }
+
+    return deficit;
+}
+
 void RandomPlayerbotFactory::CollectJoinableBotArenaTeams(ArenaType type, TeamId faction, uint8 level,
                                                           std::vector<ArenaTeam*>& out)
 {

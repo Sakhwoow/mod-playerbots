@@ -1059,7 +1059,8 @@ void PlayerbotFactory::Randomize(bool incremental)
     if (pmo)
         pmo->finish();
 
-    if (bot->GetLevel() >= 80)
+    // The cap is the configured max level of random bots (70 on a TBC realm, 80 on WotLK); a fixed 80 never fired on TBC
+    if (bot->GetLevel() >= sPlayerbotAIConfig.RandomBotMaxLevel)
     {
         pmo = sPerfMonitor.start(PERF_MON_RNDBOT, "PlayerbotFactory_Arenas");
         RandomPlayerbotFactory::AssignBotToArenaTeam(bot);

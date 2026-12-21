@@ -68,6 +68,8 @@ public:
     static bool SameArenaBracket(uint8 level, uint8 otherLevel);
     static void DeleteBotArenaTeams();
     static uint32 GetBotArenaTeamCount(ArenaType type);
+    // Bot slots still missing to reach the configured arena team counts (new teams plus unfilled seats)
+    static uint32 GetBotArenaMemberDeficit();
     static void LoadArenaTeamData();
 
 private:
