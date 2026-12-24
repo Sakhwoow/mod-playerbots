@@ -536,8 +536,7 @@ public:
     RsTrashTankAction(PlayerbotAI* botAI, std::string const name) : AttackAction(botAI, name) {}
 
 protected:
-    bool HoldAt(std::vector<Unit*> const& assigned, float spotX, float spotY, float spotZ, bool moveToSpot,
-                bool hasAway, float awayOri);
+    bool HoldAt(std::vector<Unit*> const& assigned, float spotX, float spotY, float spotZ, bool moveToSpot);
 };
 
 class RsTrashMainTankAction : public RsTrashTankAction

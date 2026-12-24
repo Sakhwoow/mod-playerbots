@@ -539,13 +539,6 @@ bool RsBaltharusTankPositionAction::Execute(Event )
             }
         }
 
-        boss->SetFacingTo(RS_BALTHARUS_TANK_FACING);
-        for (Unit* clone : clones)
-        {
-            if (clone && clone->IsAlive())
-                clone->SetFacingTo(RS_BALTHARUS_TANK_FACING);
-        }
-
         if (IsPlayerMarked(bot))
             return false;
 
@@ -603,16 +596,11 @@ bool RsBaltharusTankPositionAction::Execute(Event )
 
             if (clone->GetVictim() != bot)
                 RsCastClassTaunt(botAI, bot, clone);
-
-            if (clone->IsAlive())
-                clone->SetFacingTo(RS_BALTHARUS_TANK_FACING);
         }
 
         Unit* myClone = myClones.front();
         if (myClone)
             bot->SetTarget(myClone->GetGUID());
-
-        boss->SetFacingTo(RS_BALTHARUS_TANK_FACING);
 
         if (IsPlayerMarked(bot))
             return false;

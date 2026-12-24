@@ -124,22 +124,6 @@ namespace
         return false;
     }
 
-    bool AwayFromRanged(PlayerbotAI* botAI, Player* bot, float& awayOri)
-    {
-        float rx = 0.0f;
-        float ry = 0.0f;
-        if (!FrontReference(botAI, bot, rx, ry))
-            return false;
-
-        float const dx = bot->GetPositionX() - rx;
-        float const dy = bot->GetPositionY() - ry;
-        if (dx * dx + dy * dy < 0.01f)
-            return false;
-
-        awayOri = std::atan2(dy, dx);
-        return true;
-    }
-
     bool MarkableAdd(Unit* mob)
     {
         if (!mob || !mob->IsAlive())
@@ -204,7 +188,7 @@ Unit* RsTrashAddsAction::FindPriorityAdd()
 }
 
 bool RsTrashTankAction::HoldAt(std::vector<Unit*> const& assigned, float spotX, float spotY, float spotZ,
-                               bool moveToSpot, bool hasAway, float awayOri)
+                               bool moveToSpot)
 {
     Unit* nearest = nullptr;
     float best = std::numeric_limits<float>::max();
@@ -215,9 +199,6 @@ bool RsTrashTankAction::HoldAt(std::vector<Unit*> const& assigned, float spotX, 
 
         if (botAI->HasCheat(BotCheatMask::raid) && mob->IsInCombat())
             RsForceThreat(mob, bot);
-
-        if (hasAway)
-            mob->SetFacingTo(awayOri);
 
         float const d = bot->GetExactDist2d(mob);
         if (d < best)
@@ -253,15 +234,12 @@ bool RsTrashMainTankAction::Execute(Event )
     if (mobs.empty())
         return false;
 
-    float awayOri = 0.0f;
-    bool const hasAway = AwayFromRanged(botAI, bot, awayOri);
-
     Player* mainTank = nullptr;
     Player* assistTank = nullptr;
     ResolveTanks(botAI, mainTank, assistTank);
 
     if (!assistTank || assistTank == bot)
-        return HoldAt(mobs, 0.0f, 0.0f, 0.0f, false, hasAway, awayOri);
+        return HoldAt(mobs, 0.0f, 0.0f, 0.0f, false);
 
     std::vector<Unit*> assistSet;
     std::vector<Unit*> mainSet;
@@ -276,7 +254,7 @@ bool RsTrashMainTankAction::Execute(Event )
         }
 
     if (!hasCommander)
-        return HoldAt(mainSet, 0.0f, 0.0f, 0.0f, false, hasAway, awayOri);
+        return HoldAt(mainSet, 0.0f, 0.0f, 0.0f, false);
 
     float dirX = bot->GetPositionX() - assistTank->GetPositionX();
     float dirY = bot->GetPositionY() - assistTank->GetPositionY();
@@ -315,7 +293,7 @@ bool RsTrashMainTankAction::Execute(Event )
     float const spotX = assistTank->GetPositionX() + (dirX / len) * RS_TRASH_TANK_SPREAD;
     float const spotY = assistTank->GetPositionY() + (dirY / len) * RS_TRASH_TANK_SPREAD;
 
-    return HoldAt(mainSet, spotX, spotY, bot->GetPositionZ(), true, hasAway, awayOri);
+    return HoldAt(mainSet, spotX, spotY, bot->GetPositionZ(), true);
 }
 
 bool RsTrashAssistTankAction::Execute(Event )
@@ -331,21 +309,18 @@ bool RsTrashAssistTankAction::Execute(Event )
     if (mobs.empty())
         return false;
 
-    float awayOri = 0.0f;
-    bool const hasAway = AwayFromRanged(botAI, bot, awayOri);
-
     Player* mainTank = nullptr;
     Player* assistTank = nullptr;
     ResolveTanks(botAI, mainTank, assistTank);
 
     if (!mainTank || mainTank == bot)
-        return HoldAt(mobs, 0.0f, 0.0f, 0.0f, false, hasAway, awayOri);
+        return HoldAt(mobs, 0.0f, 0.0f, 0.0f, false);
 
     std::vector<Unit*> assistSet;
     std::vector<Unit*> mainSet;
     PartitionMobs(mobs, assistSet, mainSet);
 
-    return HoldAt(assistSet, 0.0f, 0.0f, 0.0f, false, hasAway, awayOri);
+    return HoldAt(assistSet, 0.0f, 0.0f, 0.0f, false);
 }
 
 bool RsTrashRangedAction::Execute(Event )
