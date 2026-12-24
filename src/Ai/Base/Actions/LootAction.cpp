@@ -419,6 +419,10 @@ bool StoreLootAction::Execute(Event event)
     bool isRandomBot = sRandomPlayerbotMgr.IsRandomBot(bot);
     int32 totalPrice = 0;
 
+    // In raids corpse and chest loot is taken one item per window, see the end of the loop.
+    bool const oneItemPerWindow = bot->GetMap()->IsRaid() && loot_type == LOOT_CORPSE &&
+                                  (guid.IsCreatureOrVehicle() || guid.IsGameObject());
+
     for (uint8 i = 0; i < items; ++i)
     {
         uint32 itemid;
@@ -479,6 +483,14 @@ bool StoreLootAction::Execute(Event event)
             }
         }
 
+        // The window is opened again after each item, so an item that cannot be stored must not be picked.
+        if (oneItemPerWindow)
+        {
+            ItemPosCountVec dest;
+            if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemid, itemcount) != EQUIP_ERR_OK)
+                continue;
+        }
+
         if (isRandomBot && master)
         {
             uint32 price = itemcount * proto->BuyPrice * sRandomPlayerbotMgr.GetBuyMultiplier(bot) + gold;
@@ -510,10 +522,16 @@ bool StoreLootAction::Execute(Event event)
         // In raids, take one item per tick to prevent N×SaveToDB() spikes when many
         // bots loot simultaneously. Outside raids, take all items at once so bots
         // don't stand over corpses for 30+ seconds during normal leveling.
-        if (bot->GetMap()->IsRaid())
+        // The window has to be closed: while bot->GetLootGUID() is set the bot keeps the loot pose and
+        // cannot open loot or use game objects. The target stays in the stack and is opened again.
+        if (oneItemPerWindow)
         {
             if (totalPrice > 0)
                 sRandomPlayerbotMgr.AddTradeDiscount(bot, master, totalPrice);
+
+            WorldPacket* release = new WorldPacket(CMSG_LOOT_RELEASE, 8);
+            *release << guid;
+            bot->GetSession()->QueuePacket(release);
             return true;
         }
     }
