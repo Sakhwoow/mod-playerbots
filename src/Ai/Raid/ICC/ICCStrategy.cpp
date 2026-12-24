@@ -6,6 +6,8 @@
 
 #include "ICCStrategy.h"
 #include "ICCMultipliers.h"
+#include "ICCTriggers.h"
+#include "Playerbots.h"
 
 void RaidIccStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
@@ -198,4 +200,18 @@ void RaidIccStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
     multipliers.push_back(new IccLichKingAddsMultiplier(botAI));
     multipliers.push_back(new IccLichKingSpiritBombMultiplier(botAI));
     multipliers.push_back(new IccGunshipMultiplier(botAI));
+}
+
+void RaidIccStrategy::AppendTargetExclusions(GuidSet& exclusions, TargetValueExclusionType /*type*/)
+{
+    // Blood Prince Council: Dark Nuclei belong to the Keleseth tank, who pulls them with his own action and
+    // needs them alive, each one is a Shadow Resonance stack that soaks his Shadow Lances. They are low on
+    // health, so without this the damage dealers picked and killed them and the tank died.
+    AiObjectContext* context = botAI->GetAiObjectContext();
+    for (ObjectGuid const guid : AI_VALUE(GuidVector, "attackers"))
+    {
+        Unit* unit = botAI->GetUnit(guid);
+        if (unit && unit->GetEntry() == NPC_DARK_NUCLEUS)
+            exclusions.insert(guid);
+    }
 }
