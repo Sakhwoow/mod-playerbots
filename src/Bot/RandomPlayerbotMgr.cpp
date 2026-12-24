@@ -1702,6 +1702,8 @@ void RandomPlayerbotMgr::ScheduleChangeStrategy(uint32 bot, uint32 time)
     SetEventValue(bot, "change_strategy", 1, time);
 }
 
+static bool GroupHasRealPlayer(Group* group);
+
 bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
 {
     ObjectGuid botGUID = ObjectGuid::Create<HighGuid::Player>(bot);
@@ -1712,7 +1714,14 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
     // If online — drive AI directly, skip all lifecycle checks.
     // If offline — GuildBotMgr handles login; nothing to do here.
     if (player && IsAccountType(player->GetSession()->GetAccountId(), 3))
+    {
+        // Гильдейский бот в группе с живым игроком работает на этого игрока, как личный бот:
+        // без самовоскрешения посреди боя, без Refresh/сброса ИИ и без ухода из рейда домой,
+        // когда игрок умер и вышел духом из подземелья (жалобы x5 на ЦЛК с 11.12.2026).
+        if (GroupHasRealPlayer(player->GetGroup()))
+            return false;
         return ProcessBot(player);
+    }
     if (!player && guildBots.count(bot))
         return false;
 

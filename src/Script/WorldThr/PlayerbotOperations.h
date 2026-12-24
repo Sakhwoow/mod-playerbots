@@ -177,7 +177,10 @@ public:
         if (!botAI)
             return true;
 
-        if (RandomPlayerbotMgr::instance().IsRandomBot(bot))
+        // Гильдейские боты (тип 3) тоже получают хозяина сразу: иначе до MasterSync (15 с) они без
+        // хозяина, стратегии собираются без него, а команды игрока отклоняются проверкой доступа.
+        if (RandomPlayerbotMgr::instance().IsRandomBot(bot) ||
+            RandomPlayerbotMgr::instance().IsAccountType(bot->GetSession()->GetAccountId(), 3))
             botAI->SetMaster(inviter);
 
         botAI->ResetStrategies();
