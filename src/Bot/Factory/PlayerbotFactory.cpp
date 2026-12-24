@@ -42,6 +42,7 @@
 #include "SpellMgr.h"
 #include "Trainer.h"
 #include "World.h"
+#include <algorithm>
 #include <array>
 #include <unordered_set>
 #include <utility>
@@ -1105,7 +1106,10 @@ void PlayerbotFactory::Refresh()
     //     InitEquipment(true);
     // }
     InitAttunementQuests();
-    ClearInventory();
+    // Боты из гильдий живых игроков носят вещи, которые дал им игрок или которые они получили вместе
+    // с ним (репутационные кольца и т.п.), поэтому периодическое обслуживание их сумки не чистит.
+    if (!PlayerbotGuildMgr::instance().IsRealGuild(bot))
+        ClearInventory();
     InitAmmo();
     InitFood();
     InitReagents();
@@ -4394,6 +4398,10 @@ void PlayerbotFactory::InitFood()
     {
         uint32 category = categories[i];
         std::vector<uint32>& ids = items[category];
+        // Сумки чистятся не всегда: не добавлять новые пачки, пока подходящая еда или вода есть.
+        if (std::any_of(ids.begin(), ids.end(), [this](uint32 id) { return bot->HasItemCount(id, 1); }))
+            continue;
+
         int tries = 0;
         for (int j = 0; j < 2; j++)
         {

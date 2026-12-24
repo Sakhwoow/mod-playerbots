@@ -837,6 +837,19 @@ std::string const PlayerbotHolder::ProcessBotCommand(std::string const cmd, Obje
 
     bool addClassBot = sRandomPlayerbotMgr.IsAddclassBot(guid.GetCounter());
 
+    // Гильдейский бот (тип 3) из гильдии игрока, который стоит с ним в одной группе, это бывший
+    // addclass-бот этого игрока (mod-guild-bots переводит тип 2 в 3 при вступлении в гильдию).
+    // Даём ему те же команды, что addclass-ботам (init, refresh=raid и т.д.), иначе после перевода
+    // игрок не может ни одеть бота, ни сбросить ему привязку к рейду.
+    if (!addClassBot && !masterguid.IsEmpty() && bot->GetGuildId() && bot->GetGroup() &&
+        sRandomPlayerbotMgr.IsAccountType(bot->GetSession()->GetAccountId(), 3))
+    {
+        Player* guildMaster = ObjectAccessor::FindConnectedPlayer(masterguid);
+        if (guildMaster && guildMaster->GetGuildId() == bot->GetGuildId() &&
+            bot->GetGroup()->IsMember(guildMaster->GetGUID()))
+            addClassBot = true;
+    }
+
     if (!addClassBot)
     {
         if (!(cmd == "refresh=raid" && sPlayerbotAIConfig.ResetInstanceIdForAltBots))

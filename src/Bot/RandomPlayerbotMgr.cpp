@@ -1702,6 +1702,28 @@ void RandomPlayerbotMgr::ScheduleChangeStrategy(uint32 bot, uint32 time)
     SetEventValue(bot, "change_strategy", 1, time);
 }
 
+static bool GroupHasRealPlayer(Group* group);
+
+// Приказ «стоять», отданный в пати или рейде, сохраняется в базе и переживает и роспуск группы, и
+// перезапуск. Свободный бот без группы и без живого хозяина после этого стоит столбом, поэтому
+// возвращаем ему стратегии по умолчанию.
+static void DropStaleStay(Player* bot)
+{
+    if (!bot || !bot->IsInWorld() || bot->GetGroup() || bot->InBattleground() || bot->InBattlegroundQueue())
+        return;
+
+    PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
+    if (!botAI)
+        return;
+
+    Player* master = botAI->GetMaster();
+    if (master && !GET_PLAYERBOT_AI(master))
+        return;
+
+    if (botAI->HasStrategy("stay", BOT_STATE_NON_COMBAT) || botAI->HasStrategy("stay", BOT_STATE_COMBAT))
+        botAI->ResetStrategies(false);
+}
+
 bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
 {
     ObjectGuid botGUID = ObjectGuid::Create<HighGuid::Player>(bot);
@@ -1712,7 +1734,15 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
     // If online — drive AI directly, skip all lifecycle checks.
     // If offline — GuildBotMgr handles login; nothing to do here.
     if (player && IsAccountType(player->GetSession()->GetAccountId(), 3))
+    {
+        // Гильдейский бот в группе с живым игроком работает на этого игрока, как личный бот:
+        // без самовоскрешения посреди боя, без Refresh/сброса ИИ и без ухода из рейда домой,
+        // когда игрок умер и вышел духом из подземелья (жалобы x5 на ЦЛК с 11.12.2026).
+        if (GroupHasRealPlayer(player->GetGroup()))
+            return false;
+        DropStaleStay(player);
         return ProcessBot(player);
+    }
     if (!player && guildBots.count(bot))
         return false;
 
@@ -1804,6 +1834,8 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
 
     if (player->HasUnitState(UNIT_STATE_IN_FLIGHT))
         return false;
+
+    DropStaleStay(player);
 
     if (Group* botGroup = player->GetGroup())
     {
