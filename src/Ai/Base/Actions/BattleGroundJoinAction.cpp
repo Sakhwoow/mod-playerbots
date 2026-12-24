@@ -1030,6 +1030,19 @@ bool BGStatusAction::Execute(Event event)
 
     if (statusid == STATUS_WAIT_JOIN)  // bot may join
     {
+        // A random bot may have queued on its own before a real player invited it. Without this it
+        // leaves that player's party or raid as soon as the battleground pops.
+        Player* master = botAI->GetMaster();
+        if (IsRandomBot && !isArena && master && IsRealPlayer(master) && bot->GetGroup() &&
+            master->GetGroup() == bot->GetGroup() && !master->InBattleground() &&
+            !master->InBattlegroundQueueForBattlegroundQueueType(queueTypeId))
+        {
+            WorldPacket packet(CMSG_BATTLEFIELD_PORT, 20);
+            packet << type << unk2 << (uint32)_bgTypeId << unk << uint8(0);
+            bot->GetSession()->QueuePacket(new WorldPacket(packet));
+            return true;
+        }
+
         LOG_INFO("playerbots", "Bot {} {}:{} <{}>: Received BG status WAIT_JOIN for {} {}",
                  bot->GetGUID().ToString().c_str(), bot->GetTeamId() == TEAM_ALLIANCE ? "A" : "H", bot->GetLevel(),
                  bot->GetName(), isArena ? "Arena" : "BG", _bgType);
