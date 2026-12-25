@@ -1097,6 +1097,11 @@ bool RandomPlayerbotFactory::IsEligibleForBotArenaTeam(Player* bot)
     if (sRandomPlayerbotMgr.IsAddClassAccount(accountId))
         return false;
 
+    // A bot in a real player's guild must not join an arena team: InitArenaTeams() removes arena team
+    // bots from real guilds on the next start, so the player would lose the guild bot.
+    if (PlayerbotGuildMgr::instance().IsRealGuild(bot))
+        return false;
+
     if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
     {
         if (botAI->HasGameClientMaster())
