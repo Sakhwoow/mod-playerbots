@@ -26,13 +26,13 @@ class InviteToGroupAction : public Action
 public:
     InviteToGroupAction(PlayerbotAI* botAI, std::string const name = "invite") : Action(botAI, name) {}
 
-    bool Execute(Event event) override
-    {
-        Player* master = event.getOwner();
-        return Invite(bot, master);
-    }
+    bool Execute(Event event) override;
 
     virtual bool Invite(Player* inviter, Player* player);
+
+    // Random and guild bots of a real player's guild group only with their guildmates.
+    // Returns true when "from" is refused; the bot has already whispered the reason.
+    static bool RefuseNonGuildmate(Player* bot, Player* from);
 };
 
 class JoinGroupAction : public InviteToGroupAction

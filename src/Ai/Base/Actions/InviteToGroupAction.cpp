@@ -17,10 +17,43 @@
 #include "BroadcastHelper.h"
 #include "Event.h"
 #include "GuildMgr.h"
+#include "PlayerbotGuildMgr.h"
 #include "PlayerbotOperations.h"
+#include "PlayerbotTextMgr.h"
 #include "PlayerbotWorldThreadProcessor.h"
 #include "Playerbots.h"
 #include "ServerFacade.h"
+
+bool InviteToGroupAction::RefuseNonGuildmate(Player* bot, Player* from)
+{
+    uint32 botGuildId = bot->GetGuildId();
+    if (!botGuildId || from->GetGuildId() == botGuildId || !PlayerbotGuildMgr::instance().IsRealGuild(botGuildId))
+        return false;
+
+    // Боты, которых вводит в сеть mod-guild-bots, не числятся в currentBots (IsRandomBot = false),
+    // поэтому гильдейские (тип 3) проверяются по типу аккаунта. Альт-боты игрока сюда не попадают.
+    if (!sRandomPlayerbotMgr.IsRandomBot(bot) &&
+        !sRandomPlayerbotMgr.IsAccountType(bot->GetSession()->GetAccountId(), 3))
+        return false;
+
+    std::string msg = PlayerbotTextMgr::instance().GetBotTextOrDefault(
+        "guild_only_invite", "Sorry, I only accept party invitations from my guildmates.", {});
+    WorldPacket whisper;
+    ChatHandler::BuildChatPacket(whisper, CHAT_MSG_WHISPER, LANG_UNIVERSAL, bot, nullptr, msg.c_str());
+    from->SendDirectMessage(&whisper);
+
+    return true;
+}
+
+// The whispered "invite" command: the bot invites the sender, which takes the bot just like an invite does.
+bool InviteToGroupAction::Execute(Event event)
+{
+    Player* requester = event.getOwner();
+    if (requester && RefuseNonGuildmate(bot, requester))
+        return false;
+
+    return Invite(bot, requester);
+}
 
 bool InviteToGroupAction::Invite(Player* inviter, Player* player)
 {
