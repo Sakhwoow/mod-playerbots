@@ -2069,17 +2069,24 @@ bool AvoidAoeAction::AvoidUnitWithDamageAura()
                     if (triggerSpellInfo->Effects[j].Effect == SPELL_EFFECT_SCHOOL_DAMAGE)
                     {
                         float radius = triggerSpellInfo->Effects[j].CalcRadius();
+                        float distance = bot->GetDistance(unit);
+                        bool const grobbulusCloud = unit->GetEntry() == GROBBULUS_CLOUD_ENTRY;
                         // Naxxramas, Grobbulus: Poison Cloud (28241) is 30 yd in the DBC, but the boss script
-                        // narrows the real hit zone to the cloud's combat reach (2 yd, growing to 15 yd over
-                        // 60 s). With the DBC radius the cloud was always above MaxAoeAvoidRadius and bots
-                        // never stepped out of it (#251).
-                        if (unit->GetEntry() == GROBBULUS_CLOUD_ENTRY)
-                            radius = unit->GetCombatReach() + bot->GetCombatReach() + 1.5f;
-                        if (bot->GetDistance(unit) > radius)
+                        // (spell_grobbulus_poison) hits only targets whose centre is within the cloud's combat
+                        // reach, which grows from 2 yd to 17 yd over 60 s. With the DBC radius the cloud was
+                        // always above MaxAoeAvoidRadius and bots never stepped out of it (#251). So use the
+                        // centre distance against the reach plus a margin, and do not apply MaxAoeAvoidRadius
+                        // (the real zone can exceed 15 yd late in the cloud's life).
+                        if (grobbulusCloud)
+                        {
+                            radius = unit->GetCombatReach() + 1.5f;
+                            distance = bot->GetExactDist(unit);
+                        }
+                        if (distance > radius)
                         {
                             break;
                         }
-                        if (!radius || radius > sPlayerbotAIConfig.MaxAoeAvoidRadius)
+                        if (!radius || (!grobbulusCloud && radius > sPlayerbotAIConfig.MaxAoeAvoidRadius))
                             continue;
                         std::ostringstream name;
                         name << triggerSpellInfo->SpellName[LOCALE_enUS];  //<< "] (unit)";
