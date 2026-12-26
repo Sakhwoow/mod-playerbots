@@ -2024,6 +2024,9 @@ bool AvoidAoeAction::AvoidGameObjectWithDamage()
     return false;
 }
 
+// Grobbulus Cloud (Naxxramas): its hit zone is script-driven, see AvoidUnitWithDamageAura.
+static constexpr uint32 GROBBULUS_CLOUD_ENTRY = 16363;
+
 bool AvoidAoeAction::AvoidUnitWithDamageAura()
 {
     GuidVector triggers = AI_VALUE(GuidVector, "possible triggers");
@@ -2066,6 +2069,12 @@ bool AvoidAoeAction::AvoidUnitWithDamageAura()
                     if (triggerSpellInfo->Effects[j].Effect == SPELL_EFFECT_SCHOOL_DAMAGE)
                     {
                         float radius = triggerSpellInfo->Effects[j].CalcRadius();
+                        // Naxxramas, Grobbulus: Poison Cloud (28241) is 30 yd in the DBC, but the boss script
+                        // narrows the real hit zone to the cloud's combat reach (2 yd, growing to 15 yd over
+                        // 60 s). With the DBC radius the cloud was always above MaxAoeAvoidRadius and bots
+                        // never stepped out of it (#251).
+                        if (unit->GetEntry() == GROBBULUS_CLOUD_ENTRY)
+                            radius = unit->GetCombatReach() + bot->GetCombatReach() + 1.5f;
                         if (bot->GetDistance(unit) > radius)
                         {
                             break;
