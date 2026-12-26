@@ -7,14 +7,58 @@
 #include "ShamanTriggers.h"
 #include "SpellHistory.h"
 #include "Creature.h"
+#include "Group.h"
 #include "InstanceScript.h"
 #include "ItemTemplate.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "TotemsShamanStrategy.h"
 #include "Unit.h"
 #include <ctime>
+
+namespace
+{
+// The "balance" value sums the levels of living members only but is scaled by every group slot, so after a wipe
+// or a resurrection a single trash pull looks like a hard fight and the shaman spends the raid cooldown (#109).
+bool IsHalfOnlineGroupAlive(Player* bot)
+{
+    Group* group = bot->GetGroup();
+    if (!group)
+        return true;
+
+    uint32 online = 0;
+    uint32 alive = 0;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (!member)
+            continue;
+
+        ++online;
+        if (member->IsAlive() && member->GetMap() == bot->GetMap())
+            ++alive;
+    }
+
+    return alive * 2 >= online;
+}
+
+bool IsRaidCooldownAllowed(Player* bot, Unit* target)
+{
+    return (target && target->ToPlayer()) || IsHalfOnlineGroupAlive(bot);
+}
+}  // namespace
+
+bool HeroismTrigger::IsActive()
+{
+    return BoostTrigger::IsActive() && IsRaidCooldownAllowed(bot, AI_VALUE(Unit*, "current target"));
+}
+
+bool BloodlustTrigger::IsActive()
+{
+    return BoostTrigger::IsActive() && IsRaidCooldownAllowed(bot, AI_VALUE(Unit*, "current target"));
+}
 
 bool MainHandWeaponNoImbueTrigger::IsActive()
 {
