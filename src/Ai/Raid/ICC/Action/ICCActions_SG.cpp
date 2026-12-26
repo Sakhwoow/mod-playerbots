@@ -971,7 +971,27 @@ bool IccSindragosaMysticBuffetAction::Execute(Event /*event*/)
     bool const atLOS2 = bot->GetExactDist2d(ICC_SINDRAGOSA_LOS2_POSITION.GetPositionX(),
                                             ICC_SINDRAGOSA_LOS2_POSITION.GetPositionY()) <= 2.0f;
 
-    if (!atLOS2)
+    // Melee that already shed Mystic Buffet and stands near the tomb while the
+    // raid is clear must not be dragged back to LOS2 (#100920): the burn
+    // branch below marks the tomb and the attack action walks melee to it,
+    // which is more than 2y from LOS2, so a forced return every tick made them
+    // shuttle between the tomb and LOS2. Bots that still hold stacks, ranged
+    // and healers keep the hide-at-LOS2 behaviour.
+    bool meleeBurnsTomb = false;
+    if (!atLOS2 && !PlayerbotAI::IsRanged(bot) && !PlayerbotAI::IsHeal(bot) &&
+        !botAI->GetAura("mystic buffet", bot) && SgMajorityLostMysticBuffet(bot, botAI))
+    {
+        for (Creature* const tomb : tombs)
+        {
+            if (tomb->IsAlive() && bot->GetExactDist2d(tomb) <= 12.0f)
+            {
+                meleeBurnsTomb = true;
+                break;
+            }
+        }
+    }
+
+    if (!atLOS2 && !meleeBurnsTomb)
     {
         botAI->Reset();
         return MoveTo(bot->GetMapId(), ICC_SINDRAGOSA_LOS2_POSITION.GetPositionX(),
