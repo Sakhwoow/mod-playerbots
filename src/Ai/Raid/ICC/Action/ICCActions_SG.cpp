@@ -14,6 +14,8 @@
 #include "RtiValue.h"
 #include "Vehicle.h"
 #include <limits>
+#include <mutex>
+#include <unordered_map>
 
 namespace
 {
@@ -39,6 +41,52 @@ bool SgMajorityLostMysticBuffet(Player* bot, PlayerbotAI* botAI)
         return true;
 
     return static_cast<float>(without) / static_cast<float>(total) >= 0.6f;
+}
+
+// Diagnostic only (#258): one line per instance every 5 s describing why the
+// bots hold or burn an Ice Tomb. Changes no behaviour. Grep "[SG258]" in
+// Playerbots.log to see which branch released the skull and how many raid
+// members had already shed Mystic Buffet.
+void SgLogTombDecision(Player* bot, PlayerbotAI* botAI, char const* branch, Unit* tomb, size_t tombCount)
+{
+    static std::mutex logMutex;
+    static std::unordered_map<uint32, uint32> lastLogMs;
+
+    uint32 const now = getMSTime();
+    {
+        std::lock_guard<std::mutex> lock(logMutex);
+        uint32& last = lastLogMs[bot->GetInstanceId()];
+        if (last != 0 && getMSTimeDiff(last, now) < 5000)
+            return;
+        last = now;
+    }
+
+    Group* group = bot->GetGroup();
+    uint32 total = 0;
+    uint32 without = 0;
+    uint32 realEntombed = 0;
+    if (group)
+    {
+        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        {
+            Player* member = itr->GetSource();
+            if (!member || !member->IsAlive())
+                continue;
+            ++total;
+            if (!botAI->GetAura("mystic buffet", member))
+                ++without;
+            if (member->HasAura(SPELL_ICE_TOMB) && !GET_PLAYERBOT_AI(member))
+                ++realEntombed;
+        }
+    }
+
+    Unit* boss = botAI->GetAiObjectContext()->GetValue<Unit*>("find target", "sindragosa")->Get();
+    LOG_INFO("playerbots",
+             "[SG258] {} instance={} boss_hp={:.1f}% tombs={} tomb_entry={} tomb_hp={} ({:.1f}%) "
+             "without_buffet={}/{} real_players_in_tomb={}",
+             branch, bot->GetInstanceId(), boss ? boss->GetHealthPct() : -1.0f, tombCount,
+             tomb ? tomb->GetEntry() : 0, tomb ? tomb->GetHealth() : 0, tomb ? tomb->GetHealthPct() : -1.0f,
+             without, total, realEntombed);
 }
 
 // Safe stand spot for melee and healers: 15y from the boss toward the
@@ -1015,6 +1063,7 @@ bool IccSindragosaMysticBuffetAction::Execute(Event /*event*/)
 
         if (tombs.size() == 1 && tomb->GetHealthPct() > 50.0f)
         {
+            SgLogTombDecision(bot, botAI, "p3-hold-pre-burn-to-50", tomb, tombs.size());
             context->GetValue<std::string>("rti")->Set("skull");
             IccEnsureIconOn(bot, botAI, SKULL_ICON, tomb);
             return false;
@@ -1025,11 +1074,13 @@ bool IccSindragosaMysticBuffetAction::Execute(Event /*event*/)
             group->SetTargetIcon(SKULL_ICON, bot->GetGUID(), ObjectGuid::Empty);
         if (tombs.size() == 1)
             tomb->RemoveAllAuras();
+        SgLogTombDecision(bot, botAI, "p3-hold-skull-released", tomb, tombs.size());
         bot->AttackStop();
         return true;
     }
 
     // Majority clear: single skull on the lowest-GUID tomb, burn it down.
+    SgLogTombDecision(bot, botAI, "p3-majority-clear-burn", tombs.front(), tombs.size());
     context->GetValue<std::string>("rti")->Set("skull");
     IccEnsureIconOn(bot, botAI, SKULL_ICON, tombs.front());
     return false;
@@ -1614,6 +1665,7 @@ bool IccSindragosaFrostBombAction::HandleRtiMarking(Group* group, int groupIndex
     if (!tombToMark)
     {
         // All tombs at/below threshold — clear icon and stand idle
+        SgLogTombDecision(bot, botAI, "air-all-tombs-at-threshold", losTomb, myTombs.size());
         ObjectGuid const currentIcon = group->GetTargetIcon(iconIndex);
         if (!currentIcon.IsEmpty())
             group->SetTargetIcon(iconIndex, bot->GetGUID(), ObjectGuid::Empty);
