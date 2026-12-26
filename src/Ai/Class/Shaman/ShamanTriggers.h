@@ -105,12 +105,16 @@ class HeroismTrigger : public BoostTrigger
 {
 public:
     HeroismTrigger(PlayerbotAI* botAI) : BoostTrigger(botAI, "heroism") {}
+
+    bool IsActive() override;
 };
 
 class BloodlustTrigger : public BoostTrigger
 {
 public:
     BloodlustTrigger(PlayerbotAI* botAI) : BoostTrigger(botAI, "bloodlust") {}
+
+    bool IsActive() override;
 };
 
 class ElementalMasteryTrigger : public BuffTrigger
