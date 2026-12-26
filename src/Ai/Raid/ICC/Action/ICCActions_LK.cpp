@@ -76,23 +76,18 @@ static bool IsHeroicLk(Difficulty diff)
     return diff == RAID_DIFFICULTY_10MAN_HEROIC || diff == RAID_DIFFICULTY_25MAN_HEROIC;
 }
 
-static float GetDefileEffectiveRadius(Unit const* defile, Difficulty diff)
+// Real reach of a Defile puddle. The core script (spell_the_lich_king_defile::CorrectRange)
+// only hits targets within 10 * object scale of the puddle, and every tick of
+// Defile Grow (72756 and the heroic variants) raises the scale by 10% / 5%.
+// So the exact radius is 10 * current scale, for every difficulty. The old estimate
+// (6 + stacks * 1.4 or 0.95) was 1.5-4 yd smaller, so bots treated the puddle edge
+// as safe ground (#223).
+static float GetDefileEffectiveRadius(Unit const* defile, Difficulty /*diff*/)
 {
-    static constexpr float BASE_RADIUS = 6.0f;
+    static constexpr float BASE_RADIUS = 10.0f;
 
-    for (uint32 const auraId : DEFILE_AURAS)
-    {
-        Aura const* grow = defile->GetAura(auraId);
-        if (!grow)
-            continue;
-
-        float const multiplier =
-            (diff == RAID_DIFFICULTY_10MAN_HEROIC || diff == RAID_DIFFICULTY_10MAN_NORMAL) ? 1.4f : 0.95f;
-
-        return BASE_RADIUS + grow->GetStackAmount() * multiplier;
-    }
-
-    return BASE_RADIUS;
+    float const scale = defile->GetFloatValue(OBJECT_FIELD_SCALE_X);
+    return BASE_RADIUS * std::max(scale, 1.0f);
 }
 
 // Compute the centroid of alive group members for a stable reference point.
@@ -750,7 +745,6 @@ Position const* IccLichKingWinterAction::GetMainTankRangedPosition()
 
 bool IccLichKingWinterAction::IsPositionSafeFromDefile(float x, float y, float /*z*/, float minSafeDistance) const
 {
-    static constexpr float BASE_RADIUS = 6.0f;
     static constexpr float SAFETY_MARGIN = 3.0f;
 
     GuidVector const& npcs = AI_VALUE(GuidVector, "nearest hostile npcs");
@@ -761,22 +755,7 @@ bool IccLichKingWinterAction::IsPositionSafeFromDefile(float x, float y, float /
         if (!unit || !unit->IsAlive() || unit->GetEntry() != DEFILE_NPC_ID)
             continue;
 
-        float currentRadius = BASE_RADIUS;
-        for (uint32 const auraId : DEFILE_AURAS)
-        {
-            Aura* grow = unit->GetAura(auraId);
-            if (!grow)
-                continue;
-
-            float const growthMultiplier =
-                (bot->GetRaidDifficulty() == RAID_DIFFICULTY_10MAN_HEROIC ||
-                 bot->GetRaidDifficulty() == RAID_DIFFICULTY_10MAN_NORMAL)
-                    ? 1.4f
-                    : 0.95f;
-
-            currentRadius = BASE_RADIUS + grow->GetStackAmount() * growthMultiplier;
-            break;
-        }
+        float const currentRadius = GetDefileEffectiveRadius(unit, bot->GetRaidDifficulty());
 
         float const dx = x - unit->GetPositionX();
         float const dy = y - unit->GetPositionY();
