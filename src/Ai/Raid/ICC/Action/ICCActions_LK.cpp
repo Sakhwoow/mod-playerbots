@@ -4,6 +4,8 @@
  * or (at your option) any later version.
  */
 
+#include <algorithm>
+
 #include "GenericSpellActions.h"
 #include "SpellHistory.h"
 #include "ICCActions.h"
@@ -2597,10 +2599,14 @@ bool IccLichKingAddsAction::HandleRagingSpiritFlanking(Unit* boss, bool hasPlagu
                 return false;
 
             // Cone test: dot of spirit's facing vs vector spirit->point.
-            // dot > 0 means point is in front half of spirit.
+            // #260: Soul Shriek (69242) is a cone cast at the spirit's victim every 12-15 s, not a
+            // half-plane. With dot > 0 (the whole front half) every spirit turn made the melee bots
+            // re-run to a new "behind" point and they hit it only when it stood still. Only the
+            // front +-60 degrees (dot > cos 60) counts as unsafe now.
+            static constexpr float FRONT_CONE_DOT = 0.5f;
             float const dot = (std::cos(spirit->GetOrientation()) * dx +
                                std::sin(spirit->GetOrientation()) * dy) / d;
-            if (dot > 0.0f)
+            if (dot > FRONT_CONE_DOT)
                 return false;
         }
         return true;
@@ -3451,6 +3457,22 @@ bool IccLichKingAddsAction::HandleCenterStacking(Unit* boss, Difficulty diff)
                     chosen = i;
                 }
             }
+
+            // #260: hysteresis. The two edge slots are 70+ yards apart and the raid centroid sits near the
+            // middle while it travels, so a plain "nearest slot" flipped every 2 s and sent the raid and the
+            // main tank back across the platform. Keep the previous slot while it is safe and not much
+            // farther than the best one.
+            static constexpr float STACK_SWITCH_MARGIN = 15.0f;
+            if (cacheIt != s_stackChoice.end() && cacheIt->second.slotIdx >= 0 && chosen >= 0 &&
+                chosen != cacheIt->second.slotIdx && IsSlotSafe(slots[cacheIt->second.slotIdx]))
+            {
+                int const prev = cacheIt->second.slotIdx;
+                float const prevDist = std::hypot(centroid.GetPositionX() - slots[prev].GetPositionX(),
+                                                  centroid.GetPositionY() - slots[prev].GetPositionY());
+                if (prevDist <= bestDist + STACK_SWITCH_MARGIN)
+                    chosen = prev;
+            }
+
             s_stackChoice[stackKey] = {now, chosen};
         }
 
@@ -4057,84 +4079,114 @@ bool IccLichKingAddsAction::HandleVileSpiritMechanics()
         return true;
     };
 
-    // Spirits beyond this radius from bot = previous wave still alive, block move
-    static constexpr float OLD_SPIRIT_RADIUS = 20.0f;
-    // Priority order: pos1 (0), pos3 (2), pos2 (1)
-    static constexpr int SLOT_PRIORITY[3] = {0, 2, 1};
-
-    auto HasOldSpirits = [&]() -> bool
+    // #260: the raid centroid decides, not a fixed slot order. Spirits spawn around the
+    // Lich King, who stands where the main tank holds him, i.e. at the slot the raid already
+    // uses. The old rule ("slot unsafe while a spirit is within 15y") threw the whole raid,
+    // the main tank and the boss across the platform to the opposite slot on every wave,
+    // straight through the spirits. Now the raid stays where it stands unless a Defile
+    // makes that slot fatal.
+    Position const raidCentre = ComputeGroupCentroid(bot);
+    auto DistRaidTo = [&](Position const& p) -> float
     {
+        return std::hypot(raidCentre.GetPositionX() - p.GetPositionX(), raidCentre.GetPositionY() - p.GetPositionY());
+    };
+
+    // Slot the raid already stands at (centroid within RAID_AT_SLOT_RADIUS), or -1.
+    static constexpr float RAID_AT_SLOT_RADIUS = 18.0f;
+    int raidSlot = -1;
+    float raidSlotDist = RAID_AT_SLOT_RADIUS;
+    for (int i = 0; i < 3; ++i)
+    {
+        float const d = DistRaidTo(slots[i]);
+        if (d <= raidSlotDist)
+        {
+            raidSlotDist = d;
+            raidSlot = i;
+        }
+    }
+
+    // The straight way from the raid to a slot stays PATH_SPIRIT_MARGIN away from every spirit.
+    static constexpr float PATH_SPIRIT_MARGIN = 9.0f;
+    auto IsPathClearOfSpirits = [&](Position const& slot) -> bool
+    {
+        float const abx = slot.GetPositionX() - raidCentre.GetPositionX();
+        float const aby = slot.GetPositionY() - raidCentre.GetPositionY();
+        float const len2 = abx * abx + aby * aby;
         for (Unit const* spirit : spirits)
         {
-            float const d = std::hypot(bot->GetPositionX() - spirit->GetPositionX(),
-                                       bot->GetPositionY() - spirit->GetPositionY());
-            if (d > OLD_SPIRIT_RADIUS)
-                return true;
+            float const px = spirit->GetPositionX() - raidCentre.GetPositionX();
+            float const py = spirit->GetPositionY() - raidCentre.GetPositionY();
+            float const t = len2 > 0.01f ? std::clamp((px * abx + py * aby) / len2, 0.0f, 1.0f) : 0.0f;
+            if (std::hypot(px - abx * t, py - aby * t) < PATH_SPIRIT_MARGIN)
+                return false;
         }
-        return false;
+        return true;
+    };
+
+    // Candidate order: the edge slot nearer to the raid, the other edge, the side slot last.
+    int slotOrder[3] = {0, 2, 1};
+    if (DistRaidTo(slots[2]) < DistRaidTo(slots[0]))
+        std::swap(slotOrder[0], slotOrder[1]);
+
+    auto PickNewSlot = [&]() -> int
+    {
+        if (raidSlot >= 0 && IsSlotSafeFromDefile(slots[raidSlot]))
+            return raidSlot;
+        for (int pri : slotOrder)
+        {
+            if (IsSlotSafeFromDefile(slots[pri]) && IsSlotSafeFromSpirits(slots[pri]) &&
+                IsPathClearOfSpirits(slots[pri]))
+                return pri;
+        }
+        for (int pri : slotOrder)
+        {
+            if (IsSlotSafeFromDefile(slots[pri]) && IsSlotSafeFromSpirits(slots[pri]))
+                return pri;
+        }
+        return -1;
+    };
+
+    // Diagnostics for #260 (grep "[LK260]" in Playerbots.log): one line per slot decision, not per tick.
+    auto LogSlotDecision = [&](char const* what, int slot, int atSlot)
+    {
+        if (slot < 0)
+            return;
+        LOG_INFO("playerbots",
+                 "[LK260] {} instance={} slot={} raid_at_slot={} raid_centre=({:.0f},{:.0f}) spirits={} defiles={}",
+                 what, bot->GetInstanceId(), slot, atSlot, raidCentre.GetPositionX(), raidCentre.GetPositionY(),
+                 spiritCount, defiles.size());
     };
 
     if (sharedSlot >= 0 && sharedSlot < 3)
     {
-        bool const defileHit = !IsSlotSafeFromDefile(slots[sharedSlot]);
-        bool const spiritHit = !IsSlotSafeFromSpirits(slots[sharedSlot]);
-
-        if (defileHit)
+        if (!IsSlotSafeFromDefile(slots[sharedSlot]))
         {
-            // Defile is fatal — move regardless of old spirits
+            // Defile is fatal: move regardless of spirits
             sharedSlot = -1;
         }
-        else if (spiritHit)
+        else if (sharedSlot == 1 && IsSlotSafeFromSpirits(slots[1]))
         {
-            // New spirits at current slot; wait if previous-wave spirits still alive
-            if (HasOldSpirits())
-                return false;
-
-            // Only abandon slot if a genuinely safer alternative exists.
-            // Spirits pass through slots without permanently blocking them, so
-            // switching slots unnecessarily causes rapid oscillation between positions.
-            bool betterExists = false;
-            for (int pri : SLOT_PRIORITY)
-            {
-                if (pri == sharedSlot)
-                    continue;
-                if (IsSlotSafeFromDefile(slots[pri]) && IsSlotSafeFromSpirits(slots[pri]))
-                {
-                    betterExists = true;
-                    break;
-                }
-            }
-            if (betterExists)
-                sharedSlot = -1;
-            // else: hold current slot — spirits will pass through shortly
-        }
-        else if (sharedSlot == 1)
-        {
-            // On fallback slot (pos2); upgrade to pos1 or pos3 if now safe
-            for (int pri : SLOT_PRIORITY)
+            // On the side slot: go back to an edge slot only if the way is clear
+            for (int pri : slotOrder)
             {
                 if (pri == 1)
-                    break;
-                if (IsSlotSafeFromDefile(slots[pri]) && IsSlotSafeFromSpirits(slots[pri]))
+                    continue;
+                if (IsSlotSafeFromDefile(slots[pri]) && IsSlotSafeFromSpirits(slots[pri]) &&
+                    IsPathClearOfSpirits(slots[pri]))
                 {
                     sharedSlot = pri;
                     break;
                 }
             }
         }
+        // Spirits near the held slot are NOT a reason to leave it: they chase the raid wherever
+        // it runs. Bots flee individually further below.
     }
 
     if (sharedSlot < 0)
     {
-        for (int pri : SLOT_PRIORITY)
-        {
-            if (!IsSlotSafeFromDefile(slots[pri]))
-                continue;
-            if (!IsSlotSafeFromSpirits(slots[pri]))
-                continue;
-            sharedSlot = pri;
-            break;
-        }
+        sharedSlot = PickNewSlot();
+        LogSlotDecision("pick", sharedSlot, raidSlot);
 
         if (sharedSlot < 0)
         {
