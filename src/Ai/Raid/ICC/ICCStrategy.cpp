@@ -202,7 +202,7 @@ void RaidIccStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
     multipliers.push_back(new IccGunshipMultiplier(botAI));
 }
 
-void RaidIccStrategy::AppendTargetExclusions(GuidSet& exclusions, TargetValueExclusionType /*type*/)
+void RaidIccStrategy::AppendTargetExclusions(GuidSet& exclusions, TargetValueExclusionType type)
 {
     // Blood Prince Council: Dark Nuclei belong to the Keleseth tank, who pulls them with his own action and
     // needs them alive, each one is a Shadow Resonance stack that soaks his Shadow Lances. They are low on
@@ -211,7 +211,23 @@ void RaidIccStrategy::AppendTargetExclusions(GuidSet& exclusions, TargetValueExc
     for (ObjectGuid const guid : AI_VALUE(GuidVector, "attackers"))
     {
         Unit* unit = botAI->GetUnit(guid);
-        if (unit && unit->GetEntry() == NPC_DARK_NUCLEUS)
+        if (!unit)
+            continue;
+
+        if (unit->GetEntry() == NPC_DARK_NUCLEUS)
+        {
+            exclusions.insert(guid);
+            continue;
+        }
+
+        // Sindragosa: an Ice Tomb is cover for the raid and holds a raid member, nobody threatens it, so the
+        // tank target value ranked it above the boss. In the last phase the main tank is allowed to choose a
+        // target, and one without the explicit main tank flag (or the only tank left) went for the tomb and
+        // turned the boss towards the raid. Tombs are excluded for tanks only: the ranged damage dealers
+        // burn the marked tomb on purpose when its prisoner has to be freed (#100824).
+        if (type == TargetValueExclusionType::TankTarget &&
+            (unit->GetEntry() == NPC_TOMB1 || unit->GetEntry() == NPC_TOMB2 || unit->GetEntry() == NPC_TOMB3 ||
+             unit->GetEntry() == NPC_TOMB4))
             exclusions.insert(guid);
     }
 }
