@@ -13,6 +13,8 @@
 #include "Playerbots.h"
 #include "ScriptedCreature.h"
 #include "World.h"
+#include <mutex>
+#include <unordered_set>
 
 const Position ULDUAR_THORIM_NEAR_ARENA_CENTER = Position(2134.9854f, -263.11853f, 419.8465f);
 const Position ULDUAR_THORIM_NEAR_ENTRANCE_POSITION = Position(2172.4355f, -258.27957f, 418.47162f);
@@ -56,6 +58,30 @@ const Position ULDUAR_YOGG_SARON_PHASE_3_RANGED_SPOT = Position(2018.7628f, -18.
 std::unordered_map<ObjectGuid, time_t> RazorscaleBossHelper::_harpoonCooldowns;
 // Prevent role assignment spam
 std::unordered_map<ObjectGuid, std::time_t> RazorscaleBossHelper::_lastRoleSwapTime;
+
+namespace
+{
+std::mutex thorimFollowLock;
+std::unordered_set<ObjectGuid> thorimFollowRemoved;
+}
+
+void ThorimFollowTracker::Mark(ObjectGuid botGuid)
+{
+    std::lock_guard<std::mutex> guard(thorimFollowLock);
+    thorimFollowRemoved.insert(botGuid);
+}
+
+bool ThorimFollowTracker::IsMarked(ObjectGuid botGuid)
+{
+    std::lock_guard<std::mutex> guard(thorimFollowLock);
+    return thorimFollowRemoved.find(botGuid) != thorimFollowRemoved.end();
+}
+
+void ThorimFollowTracker::Clear(ObjectGuid botGuid)
+{
+    std::lock_guard<std::mutex> guard(thorimFollowLock);
+    thorimFollowRemoved.erase(botGuid);
+}
 const std::time_t RazorscaleBossHelper::_roleSwapCooldown;
 
 bool RazorscaleBossHelper::UpdateBossAI()
