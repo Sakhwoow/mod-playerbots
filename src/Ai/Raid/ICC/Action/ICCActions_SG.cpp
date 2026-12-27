@@ -1030,9 +1030,13 @@ bool IccSindragosaBlisteringColdAction::Execute(Event /*event*/)
             tdy /= tlen;
         }
 
+        // Stay on the boss->tomb ray (still behind the tomb) but never closer
+        // than 30y to the boss, out of the 25y Blistering Cold radius (#284).
+        float const behind = std::max(4.0f, 30.0f - tlen);
+
         targetPos = Position(
-            bestTomb->GetPositionX() + tdx * 4.0f,
-            bestTomb->GetPositionY() + tdy * 4.0f,
+            bestTomb->GetPositionX() + tdx * behind,
+            bestTomb->GetPositionY() + tdy * behind,
             bestTomb->GetPositionZ());
     }
     else
@@ -1048,13 +1052,16 @@ bool IccSindragosaBlisteringColdAction::Execute(Event /*event*/)
     if (!bot->HasAura(SPELL_NITRO_BOOSTS))
         bot->AddAura(SPELL_NITRO_BOOSTS, bot);
 
-    float const STEP_SIZE = 15.0f;
+    // Never step past the hide spot (#284): a fixed 15y step overshot any
+    // target 2-13y away, so the next tick stepped 15y back and the bot
+    // shuttled across the tomb on Nitro Boosts for the whole cast.
     float mdx = targetPos.GetPositionX() - bot->GetPositionX();
     float mdy = targetPos.GetPositionY() - bot->GetPositionY();
     float mlen = std::sqrt(mdx * mdx + mdy * mdy);
     mdx /= mlen;
     mdy /= mlen;
 
+    float const STEP_SIZE = std::min(15.0f, mlen);
     float moveX = bot->GetPositionX() + mdx * STEP_SIZE;
     float moveY = bot->GetPositionY() + mdy * STEP_SIZE;
 
