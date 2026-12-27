@@ -88,6 +88,7 @@ namespace IcecrownHelpers
         std::map<ObjectGuid, bool> winterStageInbound;
         std::map<ObjectGuid, bool> mtAddInbound;
         std::map<ObjectGuid, bool> rangedInbound;
+        std::map<ObjectGuid, bool> quakeReturnInbound;
         std::map<ObjectGuid, StackChoice> mtStackChoice;
         float defileLastUnsafeX = 0.0f;
         float defileLastUnsafeY = 0.0f;
