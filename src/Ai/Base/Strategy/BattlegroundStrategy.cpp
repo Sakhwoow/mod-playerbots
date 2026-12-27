@@ -145,4 +145,7 @@ void ArenaStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     triggers.push_back(
         new TriggerNode("no possible targets", { NextAction("arena tactics", ACTION_BG)}));
+    // Dalaran Sewers (#247): bots left on the pipes go to the floor whatever else they are doing (both engines)
+    triggers.push_back(
+        new TriggerNode("ds pipe stuck", { NextAction("ds pipe cleanup", ACTION_EMERGENCY + 5.0f)}));
 }
