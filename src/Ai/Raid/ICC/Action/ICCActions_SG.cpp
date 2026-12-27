@@ -19,7 +19,15 @@
 
 namespace
 {
-bool SgMajorityLostMysticBuffet(Player* bot, PlayerbotAI* botAI)
+// One shared "raid has shed Mystic Buffet" decision per instance and tomb (#292).
+// Every bot used to recount the raid on its own tick against a hard 60% line, so
+// when the share sat on the line (Icy Grip pulls the raid back into the boss's
+// sight and re-applies stacks) one bot set the skull on the tomb and the next one
+// cleared it a second later, and the bots stopped and restarted their attack. Now
+// the decision is taken once per second for everybody and has a gap: burning
+// starts at 60% without stacks and stops only below 40%. A new tomb starts from
+// "hold" again, so the hold-and-pre-burn-to-50% logic is unchanged.
+bool SgMajorityLostMysticBuffet(Player* bot, PlayerbotAI* botAI, ObjectGuid tombGuid)
 {
     Group* group = bot->GetGroup();
     if (!group)
@@ -40,7 +48,35 @@ bool SgMajorityLostMysticBuffet(Player* bot, PlayerbotAI* botAI)
     if (total == 0)
         return true;
 
-    return static_cast<float>(without) / static_cast<float>(total) >= 0.6f;
+    struct SgBuffetDecision
+    {
+        ObjectGuid tomb;
+        bool clear = false;
+        uint32 decidedMs = 0;
+    };
+
+    static std::mutex decisionMutex;
+    static std::unordered_map<uint32, SgBuffetDecision> decisions;
+
+    float const share = static_cast<float>(without) / static_cast<float>(total);
+    uint32 const now = getMSTime();
+
+    std::lock_guard<std::mutex> lock(decisionMutex);
+    SgBuffetDecision& state = decisions[bot->GetInstanceId()];
+
+    if (state.tomb != tombGuid || state.decidedMs == 0 || getMSTimeDiff(state.decidedMs, now) > 20000)
+    {
+        state.tomb = tombGuid;
+        state.clear = false;
+        state.decidedMs = 0;
+    }
+
+    if (state.decidedMs != 0 && getMSTimeDiff(state.decidedMs, now) < 1000)
+        return state.clear;
+
+    state.clear = state.clear ? share >= 0.4f : share >= 0.6f;
+    state.decidedMs = now;
+    return state.clear;
 }
 
 // Diagnostic only (#258): one line per instance every 5 s describing why the
@@ -1001,7 +1037,7 @@ bool IccSindragosaMysticBuffetAction::Execute(Event /*event*/)
     {
         if (!PlayerbotAI::IsHeal(bot))
         {
-            if (SgMajorityLostMysticBuffet(bot, botAI))
+            if (SgMajorityLostMysticBuffet(bot, botAI, tombs.front()->GetGUID()))
             {
                 context->GetValue<std::string>("rti")->Set("skull");
                 IccEnsureIconOn(bot, botAI, SKULL_ICON, tombs.front());
@@ -1027,7 +1063,7 @@ bool IccSindragosaMysticBuffetAction::Execute(Event /*event*/)
     // and healers keep the hide-at-LOS2 behaviour.
     bool meleeBurnsTomb = false;
     if (!atLOS2 && !PlayerbotAI::IsRanged(bot) && !PlayerbotAI::IsHeal(bot) &&
-        !botAI->GetAura("mystic buffet", bot) && SgMajorityLostMysticBuffet(bot, botAI))
+        !botAI->GetAura("mystic buffet", bot) && SgMajorityLostMysticBuffet(bot, botAI, tombs.front()->GetGUID()))
     {
         for (Creature* const tomb : tombs)
         {
@@ -1057,7 +1093,7 @@ bool IccSindragosaMysticBuffetAction::Execute(Event /*event*/)
     // fast; below 50% park it there (unmark + strip its auras so lingering
     // DoTs don't push it under) and wait for the debuff to clear, exactly as
     // the air-phase frost bomb holds a tomb at its stop HP. No extra LOS move.
-    if (!SgMajorityLostMysticBuffet(bot, botAI))
+    if (!SgMajorityLostMysticBuffet(bot, botAI, tombs.front()->GetGUID()))
     {
         Creature* const tomb = tombs.front();
 
