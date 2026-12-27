@@ -5,6 +5,7 @@
  */
 
 #include "PossibleTargetsValue.h"
+#include <algorithm>
 #include "AreaDefines.h"
 #include "AttackersValue.h"
 #include "CellImpl.h"
@@ -141,6 +142,18 @@ void PossibleTriggersValue::FindUnits(std::list<Unit*>& targets)
     Acore::AnyUnfriendlyUnitInObjectRangeCheck u_check(bot, bot, range);
     Acore::UnitListSearcher<Acore::AnyUnfriendlyUnitInObjectRangeCheck> searcher(bot, targets, u_check);
     Cell::VisitObjects(bot, searcher, range);
+
+    // Naxxramas, Grobbulus: the Poison Cloud's hit zone grows up to 17 yd, more than the 15 yd search range (#251).
+    if (bot->GetMapId() == 533)
+    {
+        std::list<Creature*> clouds;
+        bot->GetCreatureListWithEntryInGrid(clouds, 16363, 20.0f);
+        for (Creature* cloud : clouds)
+        {
+            if (std::find(targets.begin(), targets.end(), cloud) == targets.end())
+                targets.push_back(cloud);
+        }
+    }
 }
 
 bool PossibleTriggersValue::AcceptUnit(Unit* unit)
