@@ -73,17 +73,30 @@ void VtLogRaidState(Player* bot, Unit* boss)
                 nearestReal = d;
         }
 
+        // #302: cloud buff per member. Normal modes give Emerald Vigor (70873), heroic
+        // modes give Twisted Nightmares (71941), both 40 s and one stack per cloud.
+        // "dl" is the Dream State time left in seconds, "vg"/"tn" are stacks and
+        // seconds left, so "buff drops off" can be told from "never collected".
+        Aura* dream = member->GetAura(SPELL_DREAM_STATE);
+        Aura* vigor = member->GetAura(SPELL_EMERALD_VIGOR);
+        Aura* nightmare = member->GetAura(71941);
+
         lines += Acore::StringFormat(
-            " [{} cls={} {} ph=0x{:x} dream={} alive={} z={:.1f} anchor={:.0f} boss={:.0f} real={:.0f}]",
+            " [{} cls={} {} heal={} ph=0x{:x} dream={} dl={} vg={}/{} tn={}/{} hp={:.0f} alive={} z={:.1f} "
+            "anchor={:.0f} boss={:.0f} real={:.0f}]",
             member->GetName(), static_cast<uint32>(member->getClass()),
-            GET_PLAYERBOT_AI(member) ? "bot" : "player", member->GetPhaseMask(),
-            member->HasAura(SPELL_DREAM_STATE) ? 1 : 0, member->IsAlive() ? 1 : 0, member->GetPositionZ(),
-            member->GetExactDist2d(ICC_VDW_HEAL_POSITION), member->GetExactDist(boss), nearestReal);
+            GET_PLAYERBOT_AI(member) ? "bot" : "player", PlayerbotAI::IsHeal(member) ? 1 : 0,
+            member->GetPhaseMask(), dream ? 1 : 0, dream ? dream->GetDuration() / 1000 : 0,
+            vigor ? static_cast<uint32>(vigor->GetStackAmount()) : 0, vigor ? vigor->GetDuration() / 1000 : 0,
+            nightmare ? static_cast<uint32>(nightmare->GetStackAmount()) : 0,
+            nightmare ? nightmare->GetDuration() / 1000 : 0, member->GetHealthPct(), member->IsAlive() ? 1 : 0,
+            member->GetPositionZ(), member->GetExactDist2d(ICC_VDW_HEAL_POSITION), member->GetExactDist(boss),
+            nearestReal);
     }
 
-    LOG_INFO("playerbots", "[VT293] instance={} boss_combat={} boss_hp={:.1f}% boss_ph=0x{:x} members={}{}",
-             bot->GetInstanceId(), boss->IsInCombat() ? 1 : 0, boss->GetHealthPct(), boss->GetPhaseMask(),
-             group->GetMembersCount(), lines);
+    LOG_INFO("playerbots", "[VT293] instance={} diff={} boss_combat={} boss_hp={:.1f}% boss_ph=0x{:x} members={}{}",
+             bot->GetInstanceId(), static_cast<uint32>(bot->GetRaidDifficulty()), boss->IsInCombat() ? 1 : 0,
+             boss->GetHealthPct(), boss->GetPhaseMask(), group->GetMembersCount(), lines);
 }
 }
 
