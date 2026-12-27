@@ -17,19 +17,6 @@ class MutatingInjectionTrigger : public HasAuraTrigger
 {
 public:
     MutatingInjectionTrigger(PlayerbotAI* botAI) : HasAuraTrigger(botAI, "mutating injection", 1) {}
-};
-
-class MutatingInjectionMeleeTrigger : public MutatingInjectionTrigger
-{
-public:
-    MutatingInjectionMeleeTrigger(PlayerbotAI* botAI) : MutatingInjectionTrigger(botAI) {}
-    bool IsActive() override;
-};
-
-class MutatingInjectionRangedTrigger : public MutatingInjectionTrigger
-{
-public:
-    MutatingInjectionRangedTrigger(PlayerbotAI* botAI) : MutatingInjectionTrigger(botAI) {}
     bool IsActive() override;
 };
 

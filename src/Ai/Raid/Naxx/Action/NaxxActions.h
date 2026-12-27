@@ -7,6 +7,8 @@
 #ifndef PLAYERBOTS_NAXXACTIONS_H
 #define PLAYERBOTS_NAXXACTIONS_H
 
+#include <list>
+
 #include "Action.h"
 #include "AttackAction.h"
 #include "MovementActions.h"
@@ -14,26 +16,40 @@
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 
-class GrobbulusGoBehindAction : public MovementAction
+namespace GrobbulusRoom
+{
+static constexpr float CENTER_X = 3281.23f;
+static constexpr float CENTER_Y = -3310.38f;
+static constexpr float KITE_RADIUS = 35.0f;  // the tank walks the boss along this circle, waypoint index up = angle up
+}  // namespace GrobbulusRoom
+
+// Mutagen Explosion hits 20 yd around the Mutating Injection carrier and the expiring aura drops a Poison Cloud under
+// it, so every carrier runs to the kite circle behind the boss, where the tank has already been (#251).
+class GrobbulusInjectionRunAction : public MovementAction
 {
 public:
-    GrobbulusGoBehindAction(PlayerbotAI* botAI, float distance = 24.0f, float delta_angle = M_PI / 8)
-        : MovementAction(botAI, "grobbulus go behind")
-    {
-        this->distance = distance;
-        this->delta_angle = delta_angle;
-    }
-    virtual bool Execute(Event event);
+    GrobbulusInjectionRunAction(PlayerbotAI* botAI) : MovementAction(botAI, "grobbulus injection run") {}
+    bool Execute(Event event) override;
+    bool isUseful() override;
+    bool Arrived() const;
 
-protected:
-    float distance, delta_angle;
+private:
+    bool IsSafeSpot(std::list<Creature*> const& clouds, float x, float y, bool checkCarriers) const;
+
+    float _destX = 0.0f;
+    float _destY = 0.0f;
+    float _destZ = 0.0f;
+    uint32 _destMs = 0;
 };
 
 class GrobbulusRotateAction : public RotateAroundTheCenterPointAction
 {
 public:
     GrobbulusRotateAction(PlayerbotAI* botAI)
-        : RotateAroundTheCenterPointAction(botAI, "rotate grobbulus", 3281.23f, -3310.38f, 35.0f, 8, true, M_PI) {}
+        : RotateAroundTheCenterPointAction(botAI, "rotate grobbulus", GrobbulusRoom::CENTER_X, GrobbulusRoom::CENTER_Y,
+                                           GrobbulusRoom::KITE_RADIUS, 8, true, M_PI)
+    {
+    }
     virtual bool isUseful() override
     {
         return RotateAroundTheCenterPointAction::isUseful() && PlayerbotAI::IsMainTank(bot) &&
@@ -45,20 +61,10 @@ public:
 class GrobbulusMoveCenterAction : public MoveInsideAction
 {
 public:
-    GrobbulusMoveCenterAction(PlayerbotAI* botAI) : MoveInsideAction(botAI, 3281.23f, -3310.38f, 5.0f) {}
-};
-
-class GrobbulusMoveAwayAction : public MovementAction
-{
-public:
-    GrobbulusMoveAwayAction(PlayerbotAI* botAI, float distance = 18.0f)
-        : MovementAction(botAI, "grobbulus move away"), distance(distance)
+    GrobbulusMoveCenterAction(PlayerbotAI* botAI)
+        : MoveInsideAction(botAI, GrobbulusRoom::CENTER_X, GrobbulusRoom::CENTER_Y, 5.0f)
     {
     }
-    bool Execute(Event event) override;
-
-private:
-    float distance;
 };
 
 // One action for both roles: melee (and tanks) dance every phase, ranged/healers wait on the platform during the

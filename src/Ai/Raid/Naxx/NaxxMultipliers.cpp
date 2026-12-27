@@ -40,7 +40,23 @@ float GrobbulusMultiplier::GetValue(Action* action)
     if (dynamic_cast<CombatFormationMoveAction*>(action))
         return 0.0f;
 
-    return 1.0f;
+    // A Mutating Injection carrier on its way out: generic repositioning must not pull it back to the boss or the
+    // raid, and it does not stop to cast until it stands on its spot.
+    bool repositions = dynamic_cast<ReachTargetAction*>(action) || dynamic_cast<FleeAction*>(action);
+    auto* spellAction = dynamic_cast<CastSpellAction*>(action);
+    bool timedCast = spellAction && !dynamic_cast<CastMeleeSpellAction*>(action);
+    if (!repositions && !timedCast)
+        return 1.0f;
+
+    if (boss->GetVictim() == bot || !botAI->HasAura("mutating injection", bot))
+        return 1.0f;
+
+    if (repositions)
+        return 0.0f;
+
+    auto* run =
+        dynamic_cast<GrobbulusInjectionRunAction*>(botAI->GetAiObjectContext()->GetAction("grobbulus injection run"));
+    return run && !run->Arrived() ? 0.0f : 1.0f;
 }
 
 float HeiganDanceMultiplier::GetValue(Action* action)

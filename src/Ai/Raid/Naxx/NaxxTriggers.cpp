@@ -10,22 +10,13 @@
 #include "Timer.h"
 #include "Trigger.h"
 
-bool MutatingInjectionMeleeTrigger::IsActive()
+bool MutatingInjectionTrigger::IsActive()
 {
     Unit* boss = AI_VALUE2(Unit*, "find target", "grobbulus");
     if (!boss)
         return false;
 
-    return MutatingInjectionTrigger::IsActive() && !PlayerbotAI::IsRanged(bot);
-}
-
-bool MutatingInjectionRangedTrigger::IsActive()
-{
-    Unit* boss = AI_VALUE2(Unit*, "find target", "grobbulus");
-    if (!boss)
-        return false;
-
-    return MutatingInjectionTrigger::IsActive() && PlayerbotAI::IsRanged(bot);
+    return HasAuraTrigger::IsActive();
 }
 
 bool AuraRemovedTrigger::IsActive()

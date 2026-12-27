@@ -15,8 +15,7 @@ class RaidNaxxTriggerContext : public NamedObjectContext<Trigger>
 public:
     RaidNaxxTriggerContext()
     {
-        creators["mutating injection melee"] = &RaidNaxxTriggerContext::mutating_injection_melee;
-        creators["mutating injection ranged"] = &RaidNaxxTriggerContext::mutating_injection_ranged;
+        creators["mutating injection"] = &RaidNaxxTriggerContext::mutating_injection;
         creators["mutating injection removed"] = &RaidNaxxTriggerContext::mutating_injection_removed;
         creators["grobbulus cloud"] = &RaidNaxxTriggerContext::grobbulus_cloud;
         creators["heigan melee"] = &RaidNaxxTriggerContext::heigan_melee;
@@ -52,8 +51,7 @@ public:
     }
 
 private:
-    static Trigger* mutating_injection_melee(PlayerbotAI* botAI) { return new MutatingInjectionMeleeTrigger(botAI); }
-    static Trigger* mutating_injection_ranged(PlayerbotAI* botAI) { return new MutatingInjectionRangedTrigger(botAI); }
+    static Trigger* mutating_injection(PlayerbotAI* botAI) { return new MutatingInjectionTrigger(botAI); }
     static Trigger* mutating_injection_removed(PlayerbotAI* botAI) { return new MutatingInjectionRemovedTrigger(botAI); }
     static Trigger* grobbulus_cloud(PlayerbotAI* botAI) { return new GrobbulusCloudTrigger(botAI); }
     static Trigger* heigan_melee(PlayerbotAI* botAI) { return new HeiganMeleeTrigger(botAI); }
