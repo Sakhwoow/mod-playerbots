@@ -359,6 +359,7 @@ public:
     Unit* GetIllusionRoomRtiTarget();
     Unit* GetNextIllusionRoomRtiTarget();
     Unit* GetSaraIfAlive();
+    Creature* GetOminousCloudToKill();
 };
 
 class YoggSaronOminousCloudCheatTrigger : public YoggSaronTrigger
@@ -407,6 +408,13 @@ class YoggSaronBrainLinkTrigger : public YoggSaronTrigger
 {
 public:
     YoggSaronBrainLinkTrigger(PlayerbotAI* botAI) : YoggSaronTrigger(botAI, "yogg-saron brain link trigger") {}
+    bool IsActive() override;
+};
+
+class YoggSaronResetRtiTrigger : public YoggSaronTrigger
+{
+public:
+    YoggSaronResetRtiTrigger(PlayerbotAI* botAI) : YoggSaronTrigger(botAI, "yogg-saron reset rti trigger") {}
     bool IsActive() override;
 };
 

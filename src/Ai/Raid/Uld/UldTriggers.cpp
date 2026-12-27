@@ -1741,24 +1741,57 @@ Unit* YoggSaronTrigger::GetNextIllusionRoomRtiTarget()
     return nullptr;
 }
 
+// Облако, которое надо убрать читом «raid».
+// 1) Любое облако ближе 15 м к боту (стража облако вызывает, когда игрок подходит ближе 6 м). Раньше убирал только
+//    бот-главный танк, и только облака в 25 м от Сары, а облака в бою ходят по кругу дальше 20 м от неё, то есть почти
+//    вне досягаемости. Если танком стоит сам игрок, бота-главного танка нет и облака не убирал никто (#283).
+// 2) Как раньше: бот-главный танк убирает облако в 25 м от Сары.
+Creature* YoggSaronTrigger::GetOminousCloudToKill()
+{
+    Unit* boss = GetSaraIfAlive();
+    if (!boss)
+        return nullptr;
+
+    if (bot->GetDistance2d(boss->GetPositionX(), boss->GetPositionY()) > 50.0f)
+        return nullptr;
+
+    Creature* nearCloud = bot->FindNearestCreature(NPC_OMINOUS_CLOUD, 15.0f, true);
+    if (nearCloud && nearCloud->IsAlive())
+        return nearCloud;
+
+    if (PlayerbotAI::IsBotMainTank(bot))
+    {
+        Creature* cloudNearSara = boss->FindNearestCreature(NPC_OMINOUS_CLOUD, 25.0f, true);
+        if (cloudNearSara && cloudNearSara->IsAlive())
+            return cloudNearSara;
+    }
+
+    return nullptr;
+}
+
 bool YoggSaronOminousCloudCheatTrigger::IsActive()
 {
     if (!botAI->HasCheat(BotCheatMask::raid))
         return false;
 
-    Unit* boss = GetSaraIfAlive();
-    if (!boss)
+    return GetOminousCloudToKill() != nullptr;
+}
+
+// Во 2 фазе в зале босса у бота должна стоять метка «череп»: от неё зависят вход в портал безумия, возврат при падении
+// и перемещение к боссу. Метка бота хранится в базе, а скрипт ставит cross/circle/star/square (видения, взгляд
+// безумца в 3 фазе) и не всегда возвращает, поэтому после прошлого боя боты не шли в портал (#283).
+bool YoggSaronResetRtiTrigger::IsActive()
+{
+    if (!IsYoggSaronFight() || !IsPhase2())
         return false;
 
-    if (!PlayerbotAI::IsBotMainTank(bot))
+    // Только зал босса: в видениях и комнате мозга (Z 230-250) метка нужна.
+    if (bot->GetPositionZ() < ULDUAR_YOGG_SARON_BOSS_ROOM_AXIS_Z_PATHING_ISSUE_DETECT)
         return false;
 
-    if (bot->GetDistance2d(boss->GetPositionX(), boss->GetPositionY()) > 50.0f)
-        return false;
+    std::string const rtiMark = AI_VALUE(std::string, "rti");
 
-    Creature* target = boss->FindNearestCreature(NPC_OMINOUS_CLOUD, 25.0f, true);
-
-    return target;
+    return rtiMark == "cross" || rtiMark == "circle" || rtiMark == "star" || rtiMark == "square";
 }
 
 bool YoggSaronGuardianPositioningTrigger::IsActive()
@@ -1935,10 +1968,16 @@ bool YoggSaronMoveToEnterPortalTrigger::IsActive()
     if (IsMasterIsInIllusionGroup())
         brainRoomTeamCount--;
 
+    Player* master = botAI->GetMaster();
+
     for (GroupReference* gref = group->GetFirstMember(); gref; gref = gref->next())
     {
         Player* member = gref->GetSource();
         if (!member || !member->IsAlive() || PlayerbotAI::IsTank(member))
+            continue;
+
+        // Хозяина действие не считает (его место учтено выше), триггер считал дважды и пропускал последнего бота (#283)
+        if (master && member->GetGUID() == master->GetGUID())
             continue;
 
         if (member->GetGUID() == bot->GetGUID())
