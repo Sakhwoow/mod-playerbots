@@ -814,7 +814,19 @@ bool IccSindragosaGroupPositionTrigger::IsActive()
 {
     Unit* boss = AI_VALUE2(Unit*, "find target", "sindragosa");
     if (!boss)
+    {
+        // #297: the tank auras below (1% threat, magic barrier) are permanent (duration -1) and are only
+        // removed while this trigger sees the boss. If Sindragosa dies (or the bot drops off her threat list)
+        // with the aura up, it stays forever: the assist tank then never holds threat on later trash.
+        // Only a tank that has one of the two auras pays for the creature search.
+        if (PlayerbotAI::IsTank(bot) && (bot->HasAura(SPELL_NO_THREAT) || bot->HasAura(SPELL_MAGIC_BARRIER)) &&
+            !bot->FindNearestCreature(NPC_SINDRAGOSA, 400.0f, true))
+        {
+            bot->RemoveAura(SPELL_NO_THREAT);
+            bot->RemoveAura(SPELL_MAGIC_BARRIER);
+        }
         return false;
+    }
 
     // Throttle expensive per-bot work (group iteration + tomb search) to once per second.
     // These are side-effects that must run even when the trigger returns false.

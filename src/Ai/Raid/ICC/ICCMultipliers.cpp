@@ -967,6 +967,11 @@ float IccSindragosaMultiplier::GetValue(Action* action)
     {
         if (boss->HealthBelowPct(35))
         {
+            // #297: last phase blocks every action except positioning for tanks; a druid tank that lost
+            // bear form (tomb, beacon, blistering cold) could not shift back until the boss died.
+            if (dynamic_cast<CastDireBearFormAction*>(action) || dynamic_cast<CastBearFormAction*>(action))
+                return 1.0f;
+
             // Assist tank: hold the tank position and face the boss only, never
             // chase the marked tomb. A beaconed assist tank returns at the Frost
             // Beacon branch above and moves to its beacon spot instead.
