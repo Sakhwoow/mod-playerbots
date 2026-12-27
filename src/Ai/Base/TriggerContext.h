@@ -194,6 +194,7 @@ public:
         creators["enemy flagcarrier near"] = &TriggerContext::enemy_flagcarrier_near;
         creators["wsg flag state changed"] = &TriggerContext::wsg_flag_state_changed;
         creators["wsg support threat"] = &TriggerContext::wsg_support_threat;
+        creators["ds pipe stuck"] = &TriggerContext::ds_pipe_stuck;
         creators["wsg escort separated"] = &TriggerContext::wsg_escort_separated;
         creators["in Battleground"] = &TriggerContext::player_is_in_BATTLEGROUND;
         creators["in Battleground without flag"] = &TriggerContext::player_is_in_BATTLEGROUND_no_flag;
@@ -346,6 +347,7 @@ private:
     static Trigger* not_dps_aoe_target_active(PlayerbotAI* botAI) { return new NotDpsAoeTargetActiveTrigger(botAI); }
     static Trigger* enemy_player_near(PlayerbotAI* botAI) { return new EnemyPlayerNear(botAI); }
     static Trigger* wsg_support_threat(PlayerbotAI* botAI) { return new WsgSupportThreat(botAI); }
+    static Trigger* ds_pipe_stuck(PlayerbotAI* botAI) { return new DsPipeStuckTrigger(botAI); }
     static Trigger* wsg_escort_separated(PlayerbotAI* botAI) { return new WsgEscortSeparated(botAI); }
     static Trigger* Random(PlayerbotAI* botAI) { return new RandomTrigger(botAI, "random", 20); }
     static Trigger* seldom(PlayerbotAI* botAI) { return new RandomTrigger(botAI, "seldom", 300); }
