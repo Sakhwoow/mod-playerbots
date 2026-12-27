@@ -78,6 +78,7 @@ public:
         creators["yogg-saron malady of the mind trigger"] = &RaidUlduarTriggerContext::yogg_saron_malady_of_the_mind_trigger;
         creators["yogg-saron mark target trigger"] = &RaidUlduarTriggerContext::yogg_saron_mark_target_trigger;
         creators["yogg-saron brain link trigger"] = &RaidUlduarTriggerContext::yogg_saron_brain_link_trigger;
+        creators["yogg-saron reset rti trigger"] = &RaidUlduarTriggerContext::yogg_saron_reset_rti_trigger;
         creators["yogg-saron move to enter portal trigger"] = &RaidUlduarTriggerContext::yogg_saron_move_to_enter_portal_trigger;
         creators["yogg-saron use portal trigger"] = &RaidUlduarTriggerContext::yogg_saron_use_portal_trigger;
         creators["yogg-saron fall from floor trigger"] = &RaidUlduarTriggerContext::yogg_saron_fall_from_floor_trigger;
@@ -144,6 +145,7 @@ private:
     static Trigger* sara_shadow_resistance_trigger(PlayerbotAI* botAI) { return new BossShadowResistanceTrigger(botAI, "sara"); }
     static Trigger* yogg_saron_shadow_resistance_trigger(PlayerbotAI* botAI) { return new BossShadowResistanceTrigger(botAI, "yogg-saron"); }
     static Trigger* vezax_mark_of_the_faceless_trigger(PlayerbotAI* botAI) { return new VezaxMarkOfTheFacelessTrigger(botAI); }
+    static Trigger* yogg_saron_reset_rti_trigger(PlayerbotAI* botAI) { return new YoggSaronResetRtiTrigger(botAI); }
     static Trigger* yogg_saron_ominous_cloud_cheat_trigger(PlayerbotAI* botAI) { return new YoggSaronOminousCloudCheatTrigger(botAI); }
     static Trigger* yogg_saron_guardian_positioning_trigger(PlayerbotAI* botAI) { return new YoggSaronGuardianPositioningTrigger(botAI); }
     static Trigger* yogg_saron_sanity_trigger(PlayerbotAI* botAI) { return new YoggSaronSanityTrigger(botAI); }

@@ -77,6 +77,7 @@ public:
         creators["yogg-saron malady of the mind action"] = &RaidUlduarActionContext::yogg_saron_malady_of_the_mind_action;
         creators["yogg-saron mark target action"] = &RaidUlduarActionContext::yogg_saron_mark_target_action;
         creators["yogg-saron brain link action"] = &RaidUlduarActionContext::yogg_saron_brain_link_action;
+        creators["yogg-saron reset rti action"] = &RaidUlduarActionContext::yogg_saron_reset_rti_action;
         creators["yogg-saron move to enter portal action"] = &RaidUlduarActionContext::yogg_saron_move_to_enter_portal_action;
         creators["yogg-saron use portal action"] = &RaidUlduarActionContext::yogg_saron_use_portal_action;
         creators["yogg-saron fall from floor action"] = &RaidUlduarActionContext::yogg_saron_fall_from_floor_action;
@@ -141,6 +142,7 @@ private:
     static Action* vezax_shadow_resistance_action(PlayerbotAI* botAI) { return new BossShadowResistanceAction(botAI, "general vezax"); }
     static Action* sara_shadow_resistance_action(PlayerbotAI* botAI) { return new BossShadowResistanceAction(botAI, "sara"); }
     static Action* yogg_saron_shadow_resistance_action(PlayerbotAI* botAI) { return new BossShadowResistanceAction(botAI, "yogg-saron"); }
+    static Action* yogg_saron_reset_rti_action(PlayerbotAI* botAI) { return new YoggSaronResetRtiAction(botAI); }
     static Action* yogg_saron_ominous_cloud_cheat_action(PlayerbotAI* botAI) { return new YoggSaronOminousCloudCheatAction(botAI); }
     static Action* yogg_saron_guardian_positioning_action(PlayerbotAI* botAI) { return new YoggSaronGuardianPositioningAction(botAI); }
     static Action* yogg_saron_sanity_action(PlayerbotAI* botAI) { return new YoggSaronSanityAction(botAI); }

@@ -293,6 +293,10 @@ void RaidUlduarStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         { NextAction("yogg-saron brain link action", ACTION_RAID) }));
 
     triggers.push_back(new TriggerNode(
+        "yogg-saron reset rti trigger",
+        { NextAction("yogg-saron reset rti action", ACTION_RAID + 1) }));
+
+    triggers.push_back(new TriggerNode(
         "yogg-saron move to enter portal trigger",
         { NextAction("yogg-saron move to enter portal action", ACTION_RAID) }));
 

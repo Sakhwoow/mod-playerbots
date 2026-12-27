@@ -444,6 +444,14 @@ public:
     bool Execute(Event event) override;
 };
 
+class YoggSaronResetRtiAction : public Action
+{
+public:
+    YoggSaronResetRtiAction(PlayerbotAI* botAI) : Action(botAI, "yogg-saron reset rti action") {}
+
+    bool Execute(Event event) override;
+};
+
 class YoggSaronMoveToEnterPortalAction : public MovementAction
 {
 public:

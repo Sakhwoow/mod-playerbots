@@ -2561,15 +2561,17 @@ bool YoggSaronOminousCloudCheatAction::Execute(Event /*event*/)
 {
     YoggSaronTrigger yoggSaronTrigger(botAI);
 
-    Unit* boss = yoggSaronTrigger.GetSaraIfAlive();
-    if (!boss)
-        return false;
-
-    Creature* target = boss->FindNearestCreature(NPC_OMINOUS_CLOUD, 25.0f);
+    Creature* target = yoggSaronTrigger.GetOminousCloudToKill();
     if (!target || !target->IsAlive())
         return false;
 
     target->Kill(bot, target);
+    return true;
+}
+
+bool YoggSaronResetRtiAction::Execute(Event /*event*/)
+{
+    botAI->GetAiObjectContext()->GetValue<std::string>("rti")->Set("skull");
     return true;
 }
 
@@ -2736,7 +2738,7 @@ bool YoggSaronMoveToEnterPortalAction::Execute(Event /*event*/)
     for (GroupReference* gref = group->GetFirstMember(); gref; gref = gref->next())
     {
         Player* member = gref->GetSource();
-        if (!member || !member->IsAlive() || PlayerbotAI::IsTank(member) || botAI->GetMaster()->GetGUID() == member->GetGUID())
+        if (!member || !member->IsAlive() || PlayerbotAI::IsTank(member) || (master && master->GetGUID() == member->GetGUID()))
             continue;
 
         portalNumber++;
