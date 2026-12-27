@@ -105,6 +105,16 @@ void BloodDKStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     GenericDKStrategy::InitTriggers(triggers);
 
+    // Танк в Власти льда (48263): угроза и броня. Облик ставился только как условие других умений
+    // и мог остаться Властью Нечестивости (заявка #297)
+    triggers.push_back(
+        new TriggerNode(
+            "no frost presence",
+            {
+                NextAction("frost presence", ACTION_HIGH + 6)
+            }
+        )
+    );
     triggers.push_back(
         new TriggerNode(
             "hysteria no cd",
