@@ -43,6 +43,142 @@ bool SgMajorityLostMysticBuffet(Player* bot, PlayerbotAI* botAI)
     return static_cast<float>(without) / static_cast<float>(total) >= 0.6f;
 }
 
+// Diagnostic only (#284): counters of how often bots are sent back to the LOS2
+// hide spot (forced return) and out to the spread spot (between tombs) since
+// the last [SG284] line of the instance. Many of both per 5 s means the raid
+// shuttles. Changes no behaviour.
+struct SgShuttleCounters
+{
+    uint32 forcedReturns = 0;
+    uint32 spreadMoves = 0;
+};
+
+std::mutex& SgShuttleMutex()
+{
+    static std::mutex m;
+    return m;
+}
+
+std::unordered_map<uint32, SgShuttleCounters>& SgShuttleMap()
+{
+    static std::unordered_map<uint32, SgShuttleCounters> map;
+    return map;
+}
+
+void SgCountShuttle(uint32 instanceId, bool forcedReturn)
+{
+    std::lock_guard<std::mutex> lock(SgShuttleMutex());
+    SgShuttleCounters& c = SgShuttleMap()[instanceId];
+    if (forcedReturn)
+        ++c.forcedReturns;
+    else
+        ++c.spreadMoves;
+}
+
+// Diagnostic only (#284): where the raid stands against the boss, the tomb and
+// the fixed LOS2 hide spot. Answers "is LOS2 really behind the tomb" and "do
+// the bots stay there". Caller already throttled to one call per 5 s per
+// instance. tomb may be null (no tomb up). Changes no behaviour.
+void SgLogGeometry(Player* bot, PlayerbotAI* botAI, char const* branch, Unit* boss, Unit* tomb)
+{
+    Group* group = bot->GetGroup();
+    if (!group || !boss)
+        return;
+
+    float const losX = ICC_SINDRAGOSA_LOS2_POSITION.GetPositionX();
+    float const losY = ICC_SINDRAGOSA_LOS2_POSITION.GetPositionY();
+
+    float tombToLos = -1.0f;
+    float lateral = -1.0f;
+    int behind = -1;
+    if (tomb)
+    {
+        tombToLos = tomb->GetExactDist2d(losX, losY);
+        float const bx = tomb->GetPositionX() - boss->GetPositionX();
+        float const by = tomb->GetPositionY() - boss->GetPositionY();
+        float const len = std::sqrt(bx * bx + by * by);
+        if (len > 0.1f)
+        {
+            float const lx = losX - boss->GetPositionX();
+            float const ly = losY - boss->GetPositionY();
+            lateral = std::abs(bx * ly - by * lx) / len;
+            behind = ((bx * lx + by * ly) / len) >= len ? 1 : 0;
+        }
+    }
+
+    uint32 melee = 0, ranged = 0, heal = 0;
+    uint32 atLos = 0, nearLos = 0, far = 0, nearTomb = 0, buffetNearLos = 0, losBossNearLos = 0, tanks = 0;
+    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* member = itr->GetSource();
+        if (!member || !member->IsAlive())
+            continue;
+        if (PlayerbotAI::IsTank(member))
+        {
+            ++tanks;
+            continue;
+        }
+        if (PlayerbotAI::IsHeal(member))
+            ++heal;
+        else if (PlayerbotAI::IsRanged(member))
+            ++ranged;
+        else
+            ++melee;
+
+        float const d = member->GetExactDist2d(losX, losY);
+        if (d <= 2.0f)
+            ++atLos;
+        if (d <= 6.0f)
+        {
+            ++nearLos;
+            if (botAI->GetAura("mystic buffet", member))
+                ++buffetNearLos;
+            if (member->IsWithinLOSInMap(boss))
+                ++losBossNearLos;
+        }
+        else if (d > 12.0f)
+            ++far;
+        if (tomb && member->GetExactDist2d(tomb) <= 12.0f)
+            ++nearTomb;
+    }
+
+    SgShuttleCounters counters;
+    {
+        std::lock_guard<std::mutex> lock(SgShuttleMutex());
+        SgShuttleCounters& c = SgShuttleMap()[bot->GetInstanceId()];
+        counters = c;
+        c = SgShuttleCounters();
+    }
+
+    LOG_INFO("playerbots",
+             "[SG284] {} instance={} boss=({:.0f},{:.0f}) tomb=({:.0f},{:.0f}) tomb_to_los2={:.1f} "
+             "los2_lateral={:.1f} los2_behind_tomb={} nontank(m/r/h)={}/{}/{} at_los2={} near_los2={} "
+             "far_from_los2={} near_tomb={} buffet_near_los2={} boss_los_near_los2={} forced_returns={} "
+             "spread_moves={}",
+             branch, bot->GetInstanceId(), boss->GetPositionX(), boss->GetPositionY(),
+             tomb ? tomb->GetPositionX() : 0.0f, tomb ? tomb->GetPositionY() : 0.0f, tombToLos, lateral, behind,
+             melee, ranged, heal, atLos, nearLos, far, nearTomb, buffetNearLos, losBossNearLos,
+             counters.forcedReturns, counters.spreadMoves);
+}
+
+// Diagnostic only (#284): throttled geometry line for the "no tomb" branch.
+void SgLogNoTomb(Player* bot, PlayerbotAI* botAI, Unit* boss)
+{
+    static std::mutex logMutex;
+    static std::unordered_map<uint32, uint32> lastLogMs;
+
+    uint32 const now = getMSTime();
+    {
+        std::lock_guard<std::mutex> lock(logMutex);
+        uint32& last = lastLogMs[bot->GetInstanceId()];
+        if (last != 0 && getMSTimeDiff(last, now) < 5000)
+            return;
+        last = now;
+    }
+
+    SgLogGeometry(bot, botAI, "p3-no-tomb", boss, nullptr);
+}
+
 // Diagnostic only (#258): one line per instance every 5 s describing why the
 // bots hold or burn an Ice Tomb. Changes no behaviour. Grep "[SG258]" in
 // Playerbots.log to see which branch released the skull and how many raid
@@ -87,6 +223,8 @@ void SgLogTombDecision(Player* bot, PlayerbotAI* botAI, char const* branch, Unit
              branch, bot->GetInstanceId(), boss ? boss->GetHealthPct() : -1.0f, tombCount,
              tomb ? tomb->GetEntry() : 0, tomb ? tomb->GetHealth() : 0, tomb ? tomb->GetHealthPct() : -1.0f,
              without, total, realEntombed);
+
+    SgLogGeometry(bot, botAI, branch, boss, tomb);
 }
 
 // Safe stand spot for melee and healers: 15y from the boss toward the
@@ -976,6 +1114,8 @@ bool IccSindragosaMysticBuffetAction::Execute(Event /*event*/)
         if (boss->IsAlive())
             IccEnsureIconOn(bot, botAI, SKULL_ICON, boss);
 
+        SgLogNoTomb(bot, botAI, boss);
+
         // Between tombs, keep non-tanks out at their DPS spot instead of
         // clustering at LOS2 (~6y from the tomb drop) where the next beacon
         // would catch them. Only move to LOS2 once the tomb has actually
@@ -986,8 +1126,11 @@ bool IccSindragosaMysticBuffetAction::Execute(Event /*event*/)
             Position const spread =
                 PlayerbotAI::IsRanged(bot) ? ICC_SINDRAGOSA_RANGED_POSITION : SgSafeMeleeSpot(boss);
             if (bot->GetExactDist2d(spread) > 3.0f)
+            {
+                SgCountShuttle(bot->GetInstanceId(), false);
                 return MoveTo(bot->GetMapId(), spread.GetPositionX(), spread.GetPositionY(), spread.GetPositionZ(),
                               false, false, false, true, MovementPriority::MOVEMENT_COMBAT);
+            }
         }
 
         return false;
@@ -1041,6 +1184,7 @@ bool IccSindragosaMysticBuffetAction::Execute(Event /*event*/)
 
     if (!atLOS2 && !meleeBurnsTomb)
     {
+        SgCountShuttle(bot->GetInstanceId(), true);
         botAI->Reset();
         return MoveTo(bot->GetMapId(), ICC_SINDRAGOSA_LOS2_POSITION.GetPositionX(),
                       ICC_SINDRAGOSA_LOS2_POSITION.GetPositionY(), ICC_SINDRAGOSA_LOS2_POSITION.GetPositionZ(),
