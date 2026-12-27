@@ -107,6 +107,7 @@ public:
         creators["bg join"] = &WorldPacketActionContext::bg_join;
         creators["bg leave"] = &WorldPacketActionContext::bg_leave;
         creators["arena tactics"] = &WorldPacketActionContext::arena_tactics;
+        creators["ds pipe cleanup"] = &WorldPacketActionContext::ds_pipe_cleanup;
         creators["petition sign"] = &WorldPacketActionContext::petition_sign;
         creators["lfg join"] = &WorldPacketActionContext::lfg_join;
         creators["lfg accept"] = &WorldPacketActionContext::lfg_accept;
@@ -175,6 +176,7 @@ private:
     static Action* bg_status_check(PlayerbotAI* botAI) { return new BGStatusCheckAction(botAI); }
     static Action* bg_strategy_check(PlayerbotAI* botAI) { return new BGStrategyCheckAction(botAI); }
     static Action* arena_tactics(PlayerbotAI* botAI) { return new ArenaTactics(botAI); }
+    static Action* ds_pipe_cleanup(PlayerbotAI* botAI) { return new DsPipeCleanupAction(botAI); }
     static Action* petition_sign(PlayerbotAI* botAI) { return new PetitionSignAction(botAI); }
     static Action* lfg_teleport(PlayerbotAI* botAI) { return new LfgTeleportAction(botAI); }
     static Action* lfg_leave(PlayerbotAI* botAI) { return new LfgLeaveAction(botAI); }

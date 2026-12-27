@@ -6,6 +6,8 @@
 
 #include "PvpTriggers.h"
 
+#include "BattleGroundTactics.h"
+
 #include "BattlegroundEY.h"
 #include "BattlegroundMgr.h"
 #include "BattlegroundWS.h"
@@ -397,3 +399,5 @@ bool VehicleNearTrigger::IsActive()
 }
 
 bool InVehicleTrigger::IsActive() { return botAI->IsInVehicle(); }
+
+bool DsPipeStuckTrigger::IsActive() { return DsPipeCleanupAction::StuckOnPipe(bot) != nullptr; }
