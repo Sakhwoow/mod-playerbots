@@ -13,6 +13,8 @@
 #include "Playerbots.h"
 #include "RtiValue.h"
 #include "Vehicle.h"
+#include <mutex>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -21,6 +23,81 @@ namespace
 // How long (ms) all bots stay at a cloud before advancing to the next one.
 // This window lets every portal bot teleport in and collect the cloud together.
 constexpr uint32 CLOUD_SYNC_WAIT_MS = 1000;
+
+// Diagnostic only (#293): one block per instance every 3 s while a bot sees
+// Valithria within 100 yards. One entry per raid member with phase mask, Dream
+// State, height, distance to the heal anchor, to Valithria and to the nearest
+// real player, so "the whole raid vanishes / is out of range from the start"
+// can be told apart (different phase, far from the player, in the air).
+// Changes no behaviour. Grep "[VT293]" in Playerbots.log.
+void VtLogRaidState(Player* bot, Unit* boss)
+{
+    static std::mutex logMutex;
+    static std::unordered_map<uint32, uint32> lastLogMs;
+
+    uint32 const now = getMSTime();
+    {
+        std::lock_guard<std::mutex> lock(logMutex);
+        uint32& last = lastLogMs[bot->GetInstanceId()];
+        if (last != 0 && getMSTimeDiff(last, now) < 3000)
+            return;
+        last = now;
+    }
+
+    Group* group = bot->GetGroup();
+    if (!group)
+        return;
+
+    std::vector<Player*> real;
+    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* member = itr->GetSource();
+        if (member && !GET_PLAYERBOT_AI(member))
+            real.push_back(member);
+    }
+
+    std::string lines;
+    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* member = itr->GetSource();
+        if (!member)
+            continue;
+
+        float nearestReal = -1.0f;
+        for (Player* r : real)
+        {
+            if (r == member)
+                continue;
+            float const d = member->GetExactDist(r);
+            if (nearestReal < 0.0f || d < nearestReal)
+                nearestReal = d;
+        }
+
+        // #302: cloud buff per member. Normal modes give Emerald Vigor (70873), heroic
+        // modes give Twisted Nightmares (71941), both 40 s and one stack per cloud.
+        // "dl" is the Dream State time left in seconds, "vg"/"tn" are stacks and
+        // seconds left, so "buff drops off" can be told from "never collected".
+        Aura* dream = member->GetAura(SPELL_DREAM_STATE);
+        Aura* vigor = member->GetAura(SPELL_EMERALD_VIGOR);
+        Aura* nightmare = member->GetAura(71941);
+
+        lines += Acore::StringFormat(
+            " [{} cls={} {} heal={} ph=0x{:x} dream={} dl={} vg={}/{} tn={}/{} hp={:.0f} alive={} z={:.1f} "
+            "anchor={:.0f} boss={:.0f} real={:.0f}]",
+            member->GetName(), static_cast<uint32>(member->getClass()),
+            GET_PLAYERBOT_AI(member) ? "bot" : "player", PlayerbotAI::IsHeal(member) ? 1 : 0,
+            member->GetPhaseMask(), dream ? 1 : 0, dream ? dream->GetDuration() / 1000 : 0,
+            vigor ? static_cast<uint32>(vigor->GetStackAmount()) : 0, vigor ? vigor->GetDuration() / 1000 : 0,
+            nightmare ? static_cast<uint32>(nightmare->GetStackAmount()) : 0,
+            nightmare ? nightmare->GetDuration() / 1000 : 0, member->GetHealthPct(), member->IsAlive() ? 1 : 0,
+            member->GetPositionZ(), member->GetExactDist2d(ICC_VDW_HEAL_POSITION), member->GetExactDist(boss),
+            nearestReal);
+    }
+
+    LOG_INFO("playerbots", "[VT293] instance={} diff={} boss_combat={} boss_hp={:.1f}% boss_ph=0x{:x} members={}{}",
+             bot->GetInstanceId(), static_cast<uint32>(bot->GetRaidDifficulty()), boss->IsInCombat() ? 1 : 0,
+             boss->GetHealthPct(), boss->GetPhaseMask(), group->GetMembersCount(), lines);
+}
 }
 
 bool IccValithriaGroupAction::Execute(Event /*event*/)
@@ -29,6 +106,9 @@ bool IccValithriaGroupAction::Execute(Event /*event*/)
         bot, {NPC_DREAM_PORTAL, NPC_DREAM_PORTAL_PRE_EFFECT, NPC_NIGHTMARE_PORTAL, NPC_NIGHTMARE_PORTAL_PRE_EFFECT},
         100.0f);
     Creature* portal = portalList.empty() ? nullptr : portalList.front();
+
+    if (Creature* vtBoss = bot->FindNearestCreature(NPC_VALITHRIA_DREAMWALKER, 100.0f))
+        VtLogRaidState(bot, vtBoss);
 
     Creature* worm = bot->FindNearestCreature(NPC_ROT_WORM, 100.0f);
     Creature* manaVoid = bot->FindNearestCreature(NPC_MANA_VOID, 100.0f);
