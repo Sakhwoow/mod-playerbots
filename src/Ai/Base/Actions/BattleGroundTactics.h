@@ -293,4 +293,18 @@ private:
     bool moveToCenter(Battleground* bg);
 };
 
+// Dalaran Sewers (#247): a bot that the pipe knockback left on the pipe is put on the floor below the pipe tip.
+// Triggered by "ds pipe stuck" in the arena strategy of both engines, independent of targets.
+class DsPipeCleanupAction : public MovementAction
+{
+public:
+    DsPipeCleanupAction(PlayerbotAI* botAI) : MovementAction(botAI, "ds pipe cleanup") {}
+
+    bool Execute(Event event) override;
+    bool isUseful() override;
+
+    // Floor point to put the bot on when it stands on a Dalaran Sewers pipe after the gates opened, else nullptr.
+    static Position const* StuckOnPipe(Player* bot, uint32* msSinceOpen = nullptr);
+};
+
 #endif

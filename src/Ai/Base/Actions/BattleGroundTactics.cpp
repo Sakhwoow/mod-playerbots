@@ -5222,16 +5222,21 @@ bool BGTactics::IsLockedInsideKeep()
 
 namespace
 {
-// Dalaran Sewers (map 617): the pipe knockback is a client-ack knockback. For a bot the spline can end early
-// (first-collision raycast along the pipe) and the bot stays on the pipe, so the fight never starts for it.
-// The core throws everyone off the pipes 5 s and 8 s after the gates open; whoever still stands on a pipe
-// 10.5 s after the gates opened is put on the floor below the pipe tip. The moment the gates opened is the first
-// call of any bot of the arena instance after the start delay is over (task #247).
-constexpr uint32 DS_PIPE_CLEANUP_DELAY_MS = 10500;
+// Dalaran Sewers (map 617), task #247. The pipe knockback is a client-ack knockback. A bot has no client: the module
+// plays it as a server spline whose end is cut by a navmesh raycast (MotionMaster::MoveKnockbackFrom ->
+// MovePositionToFirstCollision). The pipe is an island of the navmesh, so the spline ends on the pipe (at the tip at
+// best) and the bot never reaches the floor. The core flushes the pipes 5 s and 8 s after the gates open; whoever
+// still stands on a pipe DS_PIPE_CLEANUP_DELAY_MS after the gates opened is put on the floor below the pipe tip.
+// The moment the gates opened is the first check of any bot of the arena instance after the status became
+// IN_PROGRESS. The check is a trigger of the arena strategy in both engines ("ds pipe stuck" -> "ds pipe cleanup"),
+// so it does not depend on the bot having targets: "arena tactics" runs only without possible targets, and an
+// opponent bot that already saw the player never got there (27.12.2026).
+constexpr uint32 DS_PIPE_CLEANUP_DELAY_MS = 7000;  // first flush at 5 s plus the time the bot needs to play it
 constexpr uint32 DS_PIPE_STALE_MS = 60 * MINUTE * IN_MILLISECONDS;
 constexpr float DS_PIPE_MIN_Z = 10.5f;  // pipes are at z 13-16, the arena floor at 3-8
 
-// East pipe: spout (1370.0, 817.3), tip (1333.1, 817.2). West pipe: spout (1212.8, 765.4), tip (1250.1, 764.8).
+// East pipe: spout (1370.0, 817.3), start (1361.8, 817.3, 14.8), tip (1333.1, 817.2).
+// West pipe: spout (1212.8, 765.4), start (1218.0, 764.8, 14.7), tip (1250.1, 764.8).
 constexpr float DS_PIPE_EAST_MIN_X = 1328.0f;
 constexpr float DS_PIPE_EAST_MAX_X = 1380.0f;
 constexpr float DS_PIPE_EAST_MIN_Y = 805.0f;
@@ -5259,7 +5264,8 @@ Position const* DsPipeFloorPoint(float x, float y, float z)
     return nullptr;
 }
 
-bool DsPipeCleanupDue(uint32 instanceId)
+// Milliseconds since the gates of this arena instance were first seen open (0 when the counting just started).
+uint32 DsPipeMsSinceOpen(uint32 instanceId)
 {
     uint32 const now = getMSTime();
     std::lock_guard<std::mutex> lock(dsPipeMutex);
@@ -5270,11 +5276,56 @@ bool DsPipeCleanupDue(uint32 instanceId)
         for (auto i = dsPipeOpenMs.begin(); i != dsPipeOpenMs.end();)
             i = (getMSTimeDiff(i->second, now) > DS_PIPE_STALE_MS) ? dsPipeOpenMs.erase(i) : std::next(i);
         dsPipeOpenMs[instanceId] = now;
-        return false;
+        return 0;
     }
-    return getMSTimeDiff(it->second, now) >= DS_PIPE_CLEANUP_DELAY_MS;
+    return getMSTimeDiff(it->second, now);
 }
 }  // namespace
+
+Position const* DsPipeCleanupAction::StuckOnPipe(Player* bot, uint32* msSinceOpen)
+{
+    if (!bot || !bot->InBattleground() || bot->isDead())
+        return nullptr;
+
+    Battleground* bg = bot->GetBattleground();
+    if (!bg || bg->GetBgTypeID() != BATTLEGROUND_DS || bg->GetStatus() != STATUS_IN_PROGRESS)
+        return nullptr;
+
+    uint32 const ms = DsPipeMsSinceOpen(bg->GetInstanceID());
+    if (ms < DS_PIPE_CLEANUP_DELAY_MS)
+        return nullptr;
+
+    Position const* floor = DsPipeFloorPoint(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    if (floor && msSinceOpen)
+        *msSinceOpen = ms;
+    return floor;
+}
+
+bool DsPipeCleanupAction::isUseful() { return StuckOnPipe(bot) != nullptr; }
+
+bool DsPipeCleanupAction::Execute(Event /*event*/)
+{
+    uint32 msSinceOpen = 0;
+    Position const* floor = StuckOnPipe(bot, &msSinceOpen);
+    if (!floor)
+        return false;
+
+    Battleground* bg = bot->GetBattleground();
+    float x = floor->GetPositionX();
+    float y = floor->GetPositionY();
+    float z = floor->GetPositionZ();
+    bot->UpdateAllowedPositionZ(x, y, z);  // stand on the floor, not above it: a bot has no gravity
+
+    LOG_INFO("playerbots",
+             "[DS247] {} (team {}, arena {}) still on the pipe {} ms after the gates at {:.1f} {:.1f} {:.1f}, "
+             "moved to the floor {:.1f} {:.1f} {:.1f}",
+             bot->GetName(), uint32(bot->GetBgTeamId()), bg->GetInstanceID(), msSinceOpen, bot->GetPositionX(),
+             bot->GetPositionY(), bot->GetPositionZ(), x, y, z);
+
+    bot->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TELEPORTED | AURA_INTERRUPT_FLAG_CHANGE_MAP);
+    bot->TeleportTo(bg->GetMapId(), x, y, z, floor->GetOrientation());
+    return true;
+}
 
 bool ArenaTactics::Execute(Event /*event*/)
 {
@@ -5312,18 +5363,7 @@ bool ArenaTactics::Execute(Event /*event*/)
     if (bot->isDead())
         return false;
 
-    // Dalaran Sewers: a bot that the pipe knockback did not throw off the pipe is put on the floor (task #247).
-    // Before the isMoving check: a bot stuck at the pipe edge may keep a movement spline alive.
-    if (bg->GetBgTypeID() == BATTLEGROUND_DS && bg->GetStartDelayTime() <= 0 && DsPipeCleanupDue(bg->GetInstanceID()))
-    {
-        if (Position const* floor = DsPipeFloorPoint(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
-        {
-            bot->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TELEPORTED | AURA_INTERRUPT_FLAG_CHANGE_MAP);
-            bot->TeleportTo(bg->GetMapId(), floor->GetPositionX(), floor->GetPositionY(), floor->GetPositionZ(),
-                            floor->GetOrientation());
-            return true;
-        }
-    }
+    // Dalaran Sewers: bots left on the pipes are moved to the floor by "ds pipe stuck" -> "ds pipe cleanup" (#247).
 
     if (bot->isMoving())
         return false;
