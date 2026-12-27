@@ -78,6 +78,16 @@ static bool IsHeroicLk(Difficulty diff)
     return diff == RAID_DIFFICULTY_10MAN_HEROIC || diff == RAID_DIFFICULTY_25MAN_HEROIC;
 }
 
+// The outer ring (frost positions, 57-63 yd from the centre) exists only during Remorseless Winter and shatters
+// 5 s after the Quake hit. Outside Winter no destination may lie past this radius.
+static constexpr float LK_PLATFORM_SAFE_RADIUS = 46.0f;
+
+static float DistToLkCenter2d(float x, float y)
+{
+    return std::hypot(x - ICC_LICH_KING_CENTER_POSITION.GetPositionX(),
+                      y - ICC_LICH_KING_CENTER_POSITION.GetPositionY());
+}
+
 // Real reach of a Defile puddle. The core script (spell_the_lich_king_defile::CorrectRange)
 // only hits targets within 10 * object scale of the puddle, and every tick of
 // Defile Grow (72756 and the heroic variants) raises the scale by 10% / 5%.
@@ -2473,31 +2483,65 @@ bool IccLichKingAddsAction::HandleSpiritMarkingAndTargeting(Difficulty diff, Uni
 
 bool IccLichKingAddsAction::HandleQuakeMechanics(Unit* boss)
 {
-    if (!boss || !boss->HasUnitState(UNIT_STATE_CASTING) || !boss->FindCurrentSpellBySpellId(SPELL_QUAKE))
+    if (!boss)
         return false;
 
-    static constexpr float QUAKE_MIN = 35.0f;
-    static constexpr float QUAKE_MAX = 45.0f;
+    // Remorseless Winter (60 s) runs out in the same tick the 1.5 s Quake cast starts, the ring shatters 5 s after the
+    // hit and the Lich King stays passive at the centre until EVENT_START_ATTACK 5.25 s after it. The whole window is
+    // the return window: a COMBAT move during the cast alone lost to pending FORCED moves, and nothing else brought
+    // healers and ranged in from the frost positions before the Vile Spirits (#275).
     static constexpr float QUAKE_TARGET = 40.0f;
+    static constexpr float BOSS_AT_CENTER = 15.0f;
+    static constexpr float RING_RADIUS = 50.0f;
 
-    float const dist = bot->GetExactDist2d(boss);
-    if (dist >= QUAKE_MIN && dist <= QUAKE_MAX)
+    bool const winter = IccBossHasRemorselessWinter(boss);
+    bool const castingQuake = boss->HasUnitState(UNIT_STATE_CASTING) && boss->FindCurrentSpellBySpellId(SPELL_QUAKE);
+    Creature const* lichKing = boss->ToCreature();
+    bool const passiveAtCenter = lichKing && lichKing->HasReactState(REACT_PASSIVE) && !winter &&
+                                 DistToLkCenter2d(boss->GetPositionX(), boss->GetPositionY()) < BOSS_AT_CENTER;
+
+    float const dist = DistToLkCenter2d(bot->GetPositionX(), bot->GetPositionY());
+
+    // Left on the ring after the window (no Winter, not carried): the Defile runner is the only bot allowed out there.
+    auto const& defileInfo = IcecrownHelpers::IccState(bot->GetInstanceId()).defileCast;
+    bool const defileRunner = !defileInfo.targetGuid.IsEmpty() && defileInfo.targetGuid == bot->GetGUID() &&
+                              getMSTimeDiff(defileInfo.castTime, getMSTime()) <= 3000;
+    bool const stranded = !winter && boss->HealthBelowPct(71) && dist > RING_RADIUS && !defileRunner &&
+                          !bot->HasAura(SPELL_VALKYR_CARRY) && !bot->HasAura(SPELL_HARVEST_SOUL_VALKYR);
+
+    auto& inbound = IcecrownHelpers::IccState(bot->GetInstanceId()).quakeReturnInbound;
+    ObjectGuid const key = bot->GetGUID();
+
+    if ((!castingQuake && !passiveAtCenter && !stranded) || dist <= LK_PLATFORM_SAFE_RADIUS)
+    {
+        inbound[key] = false;
         return false;
+    }
 
-    // Interrupt active channel before repositioning
-    bot->CastStop();
+    // Same speed cheat the Winter action uses for the run out
+    if (!bot->HasAura(SPELL_NITRO_BOOSTS))
+        bot->AddAura(SPELL_NITRO_BOOSTS, bot);
 
-    float const dx = bot->GetPositionX() - boss->GetPositionX();
-    float const dy = bot->GetPositionY() - boss->GetPositionY();
-    float const len = std::hypot(dx, dy);
-    if (len < 0.01f)
-        return false;
+    if (!inbound[key])
+    {
+        bot->AttackStop();
+        bot->CastStop();
+        bot->SetTarget(ObjectGuid::Empty);
+        context->GetValue<Unit*>("current target")->Set(nullptr);
+        botAI->Reset();
+        inbound[key] = true;
+        LOG_INFO("playerbots", "[LK275] quake return instance={} bot={} dist={:.0f} casting={} passive={} stranded={}",
+                 bot->GetInstanceId(), bot->GetName(), dist, castingQuake, passiveAtCenter, stranded);
+    }
 
-    float const targetX = boss->GetPositionX() + (dx / len) * QUAKE_TARGET;
-    float const targetY = boss->GetPositionY() + (dy / len) * QUAKE_TARGET;
+    float const dx = bot->GetPositionX() - ICC_LICH_KING_CENTER_POSITION.GetPositionX();
+    float const dy = bot->GetPositionY() - ICC_LICH_KING_CENTER_POSITION.GetPositionY();
+    float const targetX = ICC_LICH_KING_CENTER_POSITION.GetPositionX() + (dx / dist) * QUAKE_TARGET;
+    float const targetY = ICC_LICH_KING_CENTER_POSITION.GetPositionY() + (dy / dist) * QUAKE_TARGET;
 
-    return MoveTo(bot->GetMapId(), targetX, targetY, bot->GetPositionZ(),
-                  false, false, false, false, MovementPriority::MOVEMENT_COMBAT);
+    MoveTo(bot->GetMapId(), targetX, targetY, ICC_LICH_KING_CENTER_POSITION.GetPositionZ(), false, false, false, true,
+           MovementPriority::MOVEMENT_FORCED, true, false);
+    return true;
 }
 
 bool IccLichKingAddsAction::HandleRagingSpiritFlanking(Unit* boss, bool hasPlague, Difficulty diff)
@@ -2651,6 +2695,9 @@ bool IccLichKingAddsAction::HandleRagingSpiritFlanking(Unit* boss, bool hasPlagu
         if (!IsDefileSafe(destX, destY))
             return false;
         if (!bot->IsWithinLOS(destX, destY, destZ))
+            return false;
+        // Spirits still held on the ring right after the Quake must not pull melee back out there
+        if (DistToLkCenter2d(destX, destY) > LK_PLATFORM_SAFE_RADIUS)
             return false;
 
         float const bDx = destX - bot->GetPositionX();
@@ -2864,9 +2911,11 @@ bool IccLichKingAddsAction::HandleAssistTankAddManagement(Unit* boss, Difficulty
                             float const goalY = bot->GetPositionY() + (dy / len) * step;
                             float goalZ = bot->GetPositionZ();
                             bot->UpdateAllowedPositionZ(goalX, goalY, goalZ);
-                            MoveTo(bot->GetMapId(), goalX, goalY, goalZ,
-                                   false, false, false, true,
-                                   MovementPriority::MOVEMENT_FORCED, true, false);
+                            // A spirit still on the ring comes to the taunt; the tank does not walk out to it
+                            if (DistToLkCenter2d(goalX, goalY) <= LK_PLATFORM_SAFE_RADIUS)
+                                MoveTo(bot->GetMapId(), goalX, goalY, goalZ,
+                                       false, false, false, true,
+                                       MovementPriority::MOVEMENT_FORCED, true, false);
                         }
                     }
                 }
