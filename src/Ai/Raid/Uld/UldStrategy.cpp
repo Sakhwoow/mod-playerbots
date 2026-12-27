@@ -191,6 +191,10 @@ void RaidUlduarStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
         "thorim phase 2 positioning trigger",
         { NextAction("thorim phase 2 positioning action", ACTION_RAID) }));
 
+    triggers.push_back(new TriggerNode(
+        "thorim restore follow trigger",
+        { NextAction("thorim restore follow action", ACTION_RAID) }));
+
     //
     // Mimiron
     //

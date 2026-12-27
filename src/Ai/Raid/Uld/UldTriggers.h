@@ -253,6 +253,13 @@ public:
     bool IsActive() override;
 };
 
+class ThorimRestoreFollowTrigger : public Trigger
+{
+public:
+    ThorimRestoreFollowTrigger(PlayerbotAI* botAI) : Trigger(botAI, "thorim restore follow trigger") {}
+    bool IsActive() override;
+};
+
 //
 // Mimiron
 //

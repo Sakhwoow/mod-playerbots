@@ -8,6 +8,7 @@
 #include "SpellHistory.h"
 #include "FollowMasterStrategy.h"
 #include "GameObject.h"
+#include "InstanceScript.h"
 #include "MovementActions.h"
 #include "Object.h"
 #include "PlayerbotAI.h"
@@ -1078,6 +1079,30 @@ bool ThorimArenaPositioningTrigger::IsActive()
         return true;
 
     return false;
+}
+
+bool ThorimRestoreFollowTrigger::IsActive()
+{
+    // #282: after the kill, give the follow strategy back to the bots whose follow was removed by the arena positioning
+    if (bot->GetMapId() != ULDUAR_MAP_ID)
+        return false;
+
+    if (!ThorimFollowTracker::IsMarked(bot->GetGUID()))
+        return false;
+
+    FollowMasterStrategy followMasterStrategy(botAI);
+    if (botAI->HasStrategy(followMasterStrategy.getName(), BotState::BOT_STATE_NON_COMBAT))
+    {
+        // follow is back already (player command, reset botAI, gauntlet), nothing to restore
+        ThorimFollowTracker::Clear(bot->GetGUID());
+        return false;
+    }
+
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance || instance->GetBossState(ULDUAR_BOSS_ID_THORIM) != DONE)
+        return false;
+
+    return botAI->GetMaster() != nullptr;
 }
 
 bool ThorimFallFromFloorTrigger::IsActive()

@@ -19,4 +19,7 @@ enum UlduarNPCs
     NPC_SALVAGED_DEMOLISHER_TURRET   = 33167
 };
 
+// Boss id from UlduarBossIds in ulduar.h (BOSS_THORIM), for InstanceScript::GetBossState
+constexpr uint32 ULDUAR_BOSS_ID_THORIM = 8;
+
 #endif

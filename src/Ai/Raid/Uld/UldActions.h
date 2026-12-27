@@ -285,6 +285,14 @@ public:
     bool isUseful() override;
 };
 
+class ThorimRestoreFollowAction : public Action
+{
+public:
+    ThorimRestoreFollowAction(PlayerbotAI* botAI) : Action(botAI, "thorim restore follow action") {}
+    bool Execute(Event event) override;
+    bool isUseful() override;
+};
+
 class MimironShockBlastAction : public MovementAction
 {
 public:

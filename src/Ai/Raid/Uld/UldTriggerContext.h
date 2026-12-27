@@ -55,6 +55,7 @@ public:
         creators["thorim gauntlet positioning trigger"] = &RaidUlduarTriggerContext::thorim_gauntlet_positioning_trigger;
         creators["thorim fall from floor trigger"] = &RaidUlduarTriggerContext::thorim_fall_from_floor_trigger;
         creators["thorim phase 2 positioning trigger"] = &RaidUlduarTriggerContext::thorim_phase2_positioning_trigger;
+        creators["thorim restore follow trigger"] = &RaidUlduarTriggerContext::thorim_restore_follow_trigger;
         creators["mimiron fire resistance trigger"] = &RaidUlduarTriggerContext::mimiron_fire_resistance_trigger;
         creators["mimiron shock blast trigger"] = &RaidUlduarTriggerContext::mimiron_shock_blast_trigger;
         creators["mimiron phase 1 positioning trigger"] = &RaidUlduarTriggerContext::mimiron_phase_1_positioning_trigger;
@@ -127,6 +128,7 @@ private:
     static Trigger* thorim_gauntlet_positioning_trigger(PlayerbotAI* botAI) { return new ThorimGauntletPositioningTrigger(botAI); }
     static Trigger* thorim_fall_from_floor_trigger(PlayerbotAI* botAI) { return new ThorimFallFromFloorTrigger(botAI); }
     static Trigger* thorim_phase2_positioning_trigger(PlayerbotAI* botAI) { return new ThorimPhase2PositioningTrigger(botAI); }
+    static Trigger* thorim_restore_follow_trigger(PlayerbotAI* botAI) { return new ThorimRestoreFollowTrigger(botAI); }
     static Trigger* mimiron_fire_resistance_trigger(PlayerbotAI* botAI) { return new BossFireResistanceTrigger(botAI, "mimiron"); }
     static Trigger* mimiron_shock_blast_trigger(PlayerbotAI* botAI) { return new MimironShockBlastTrigger(botAI); }
     static Trigger* mimiron_phase_1_positioning_trigger(PlayerbotAI* botAI) { return new MimironPhase1PositioningTrigger(botAI); }

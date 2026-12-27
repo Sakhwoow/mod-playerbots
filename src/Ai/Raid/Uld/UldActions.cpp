@@ -1823,6 +1823,8 @@ bool ThorimArenaPositioningAction::Execute(Event /*event*/)
     if (botAI->HasStrategy(followMasterStrategy.getName(), BotState::BOT_STATE_NON_COMBAT))
     {
         botAI->ChangeStrategy(REMOVE_STRATEGY_CHAR + followMasterStrategy.getName(), BotState::BOT_STATE_NON_COMBAT);
+        // #282: remember it, so that follow is given back after the kill
+        ThorimFollowTracker::Mark(bot->GetGUID());
     }
 
     return true;
@@ -1856,6 +1858,7 @@ bool ThorimGauntletPositioningAction::Execute(Event /*event*/)
                 botAI->ChangeStrategy(ADD_STRATEGY_CHAR + followMasterStrategy.getName(),
                                       BotState::BOT_STATE_NON_COMBAT);
             }
+            ThorimFollowTracker::Clear(bot->GetGUID());
 
             return true;
         }
@@ -2083,6 +2086,22 @@ bool ThorimPhase2PositioningAction::isUseful()
 {
     ThorimPhase2PositioningTrigger thorimPhase2PositioningTrigger(botAI);
     return thorimPhase2PositioningTrigger.IsActive();
+}
+
+bool ThorimRestoreFollowAction::Execute(Event /*event*/)
+{
+    FollowMasterStrategy followMasterStrategy(botAI);
+    if (!botAI->HasStrategy(followMasterStrategy.getName(), BotState::BOT_STATE_NON_COMBAT))
+        botAI->ChangeStrategy(ADD_STRATEGY_CHAR + followMasterStrategy.getName(), BotState::BOT_STATE_NON_COMBAT);
+
+    ThorimFollowTracker::Clear(bot->GetGUID());
+    return true;
+}
+
+bool ThorimRestoreFollowAction::isUseful()
+{
+    ThorimRestoreFollowTrigger thorimRestoreFollowTrigger(botAI);
+    return thorimRestoreFollowTrigger.IsActive();
 }
 
 bool MimironShockBlastAction::Execute(Event /*event*/)

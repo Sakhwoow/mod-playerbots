@@ -280,6 +280,17 @@ private:
     static std::unordered_map<ObjectGuid, time_t> _harpoonCooldowns;
 };
 
+// Thorim (#282): the arena positioning action removes the non-combat "follow" strategy from the bots that wait in the
+// arena. Nothing gave it back after the kill, so those bots stood by the chest until a manual AI reset. The bots whose
+// follow was removed by this raid logic (and not by the player's own "stay" command) are remembered here.
+class ThorimFollowTracker
+{
+public:
+    static void Mark(ObjectGuid botGuid);
+    static bool IsMarked(ObjectGuid botGuid);
+    static void Clear(ObjectGuid botGuid);
+};
+
 // template <class BossAiType>
 // class GenericBossHelper : public AiObject
 // {
