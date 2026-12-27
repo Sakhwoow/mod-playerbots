@@ -184,4 +184,13 @@ public:
     bool IsActive() override;
 };
 
+// Dalaran Sewers (#247): the bot still stands on a pipe after the gates opened and the flushes went by.
+class DsPipeStuckTrigger : public Trigger
+{
+public:
+    DsPipeStuckTrigger(PlayerbotAI* botAI) : Trigger(botAI, "ds pipe stuck", 500) {}
+
+    bool IsActive() override;
+};
+
 #endif

@@ -29,6 +29,7 @@
 #include "LootObjectStack.h"
 #include "MapMgr.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "NewRpgStrategy.h"
 #include "ObjectGuid.h"
@@ -1501,10 +1502,25 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
             bot->StopMoving();
             bot->GetMotionMaster()->Clear();
 
+            float const kbX = bot->GetPositionX();
+            float const kbY = bot->GetPositionY();
+            float const kbZ = bot->GetPositionZ();
+
             // Unit* currentTarget = GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
             // Bots are client-controlled players, so opt past the guard that protects real clients.
             bot->GetMotionMaster()->MoveKnockbackFrom(bot->GetPositionX() - vcos, bot->GetPositionY() - vsin,
                                                       horizontalSpeed, verticalSpeed, true);
+
+            // Task #247: where the knockback spline of an arena bot ends (a few lines per fight, Dalaran Sewers pipes)
+            if (bot->InArena())
+            {
+                G3D::Vector3 const end = bot->movespline->FinalDestination();
+                LOG_INFO("bg.battleground",
+                         "[DS247] knockback {} (arena {}) from {:.1f} {:.1f} {:.1f} dir {:.2f} {:.2f} speed {:.1f} {:.1f} "
+                         "-> spline end {:.1f} {:.1f} {:.1f}",
+                         bot->GetName(), bot->GetBattleground() ? bot->GetBattleground()->GetInstanceID() : 0, kbX, kbY,
+                         kbZ, vcos, vsin, horizontalSpeed, verticalSpeed, end.x, end.y, end.z);
+            }
 
             // bot->AddUnitMovementFlag(MOVEMENTFLAG_FALLING);
             // bot->AddUnitMovementFlag(MOVEMENTFLAG_FORWARD);
