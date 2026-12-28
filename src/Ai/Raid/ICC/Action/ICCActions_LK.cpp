@@ -5,6 +5,7 @@
  */
 
 #include <algorithm>
+#include <unordered_map>
 
 #include "GenericSpellActions.h"
 #include "SpellHistory.h"
@@ -4402,6 +4403,66 @@ bool IccLichKingAddsAction::HandleVileSpiritMechanics()
                 chaser = spirit;
                 break;
             }
+        }
+
+        // #323: a spirit that has picked THIS bot as its victim bursts on contact (Spirit Burst, 5 yards,
+        // 18849 damage to everyone in reach). Running to the main tank dragged it into the raid stack, so the
+        // raid "stood at the boss" and took the burst together. The victim now kites it away from the stack
+        // to its own point and takes the burst alone.
+        bool victimOfSpirit = false;
+        for (Unit* spirit : spirits)
+        {
+            if (spirit->GetVictim() && spirit->GetVictim()->GetGUID() == bot->GetGUID())
+            {
+                victimOfSpirit = true;
+                break;
+            }
+        }
+
+        if (victimOfSpirit)
+        {
+            static constexpr float KITE_DISTANCE = 18.0f;
+            static constexpr float KITE_ARRIVE = 3.0f;
+            static constexpr int KITE_SPREAD_SLOTS = 7;
+            static constexpr float KITE_SPREAD_RAD = 20.0f * static_cast<float>(M_PI) / 180.0f;
+            static constexpr uint32 KITE_LOG_INTERVAL_MS = 10000;
+
+            // The point depends only on the chosen slot and the bot, so it stays put while the raid moves.
+            // From the slot towards the platform centre (the slots sit at the edge), turned by a per-bot
+            // angle so that several victims do not burst on one spot.
+            float toCentreX = ICC_LICH_KING_CENTER_POSITION.GetPositionX() - slotPos.GetPositionX();
+            float toCentreY = ICC_LICH_KING_CENTER_POSITION.GetPositionY() - slotPos.GetPositionY();
+            if (std::hypot(toCentreX, toCentreY) < 1.0f)
+            {
+                toCentreX = 1.0f;
+                toCentreY = 0.0f;
+            }
+            int const spreadIdx = static_cast<int>(bot->GetGUID().GetCounter() % KITE_SPREAD_SLOTS) -
+                                  KITE_SPREAD_SLOTS / 2;
+            float const angle = std::atan2(toCentreY, toCentreX) + static_cast<float>(spreadIdx) * KITE_SPREAD_RAD;
+            float const kiteX = slotPos.GetPositionX() + std::cos(angle) * KITE_DISTANCE;
+            float const kiteY = slotPos.GetPositionY() + std::sin(angle) * KITE_DISTANCE;
+
+            float const distToKite = std::hypot(bot->GetPositionX() - kiteX, bot->GetPositionY() - kiteY);
+
+            static std::unordered_map<ObjectGuid, uint32> lastKiteLogMs;
+            uint32 const now = getMSTime();
+            uint32& lastLog = lastKiteLogMs[bot->GetGUID()];
+            if (getMSTimeDiff(lastLog, now) >= KITE_LOG_INTERVAL_MS)
+            {
+                lastLog = now;
+                LOG_INFO("playerbots", "[LK323] kite instance={} bot={} slot={} dist_to_kite={:.0f} spirits={}",
+                         bot->GetInstanceId(), bot->GetName(), chosen, distToKite, spiritCount);
+            }
+
+            if (distToKite <= KITE_ARRIVE)
+                return false;
+
+            auto const [kx, ky] = DefileAwareStep(kiteX, kiteY, defiles, diff);
+            float kz = slotPos.GetPositionZ();
+            bot->UpdateAllowedPositionZ(kx, ky, kz);
+            return MoveTo(bot->GetMapId(), kx, ky, kz, false, false, false, true, MovementPriority::MOVEMENT_FORCED,
+                          true, false);
         }
 
         if (chaser)
