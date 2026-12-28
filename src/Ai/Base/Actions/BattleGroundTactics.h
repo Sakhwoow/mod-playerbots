@@ -305,6 +305,13 @@ public:
 
     // Floor point to put the bot on when it stands on a Dalaran Sewers pipe after the gates opened, else nullptr.
     static Position const* StuckOnPipe(Player* bot, uint32* msSinceOpen = nullptr);
+
+    // Task #319: when the bot stands on a Dalaran Sewers pipe, compute where a player thrown with this velocity would
+    // land (client gravity, walls and ground by vmap, no navmesh raycast) and send the bot there on a parabolic jump.
+    // requireFloor: refuse a landing point that is still on a pipe. False when the bot is not on a pipe or no landing
+    // point was found; the caller then keeps its old behaviour.
+    static bool ThrowOffPipe(Player* bot, float dirX, float dirY, float speedXY, float speedZ, bool requireFloor,
+                             char const* why);
 };
 
 #endif
