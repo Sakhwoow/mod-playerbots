@@ -372,7 +372,6 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
     static uint32 const SPREAD_LOCK_DURATION_MS = 250;
     static float const MOVE_INCREMENT = 4.0f;
     static float const SLOT_TOLERANCE = 2.0f;
-    static float const MIN_SPACING = 13.0f;
 
     if (PlayerbotAI::IsTank(bot))
         return false;
@@ -459,28 +458,38 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
     if (slotIndex < 0)
         return false;
 
-    // Calculate radius so angular spacing >= MIN_SPACING
-    // Arc length between slots = 2*pi*R / N, need >= MIN_SPACING
+    // Slots are laid out over the whole room (a sunflower spiral around the room center), not on a ring around
+    // Valanar. Valanar is tanked at ICC_BPC_MT_POSITION, 26 yards from the room center, so a ring around him
+    // (radius up to 38) lies mostly outside the 33-yard room; the old code then pulled every slot outside it
+    // radially onto the wall, and the ranged ended up 5-12 yards from each other in one heap (#348, #100893):
+    // the Empowered Shock Vortex hits every ally within ~12 yards of each target. A sunflower spiral keeps the
+    // area per bot equal for any bot count, so the spacing stays as large as the room allows.
+    static float const SLOT_AREA = 190.0f;      // area per bot: a sunflower spiral then keeps >= ~12 yards apart
+    static float const MIN_SLOT_RADIUS = 12.0f;
+    static float const MAX_SLOT_RADIUS = 29.0f; // room radius 33 minus a margin for the wall
+    static float const GOLDEN_ANGLE = 2.39996323f;
+
     float const botCount = static_cast<float>(spreadBots.size());
-    float idealRadius = (botCount * MIN_SPACING) / (2.0f * static_cast<float>(M_PI));
-    // Clamp radius to room bounds (room ~40y radius from center)
-    if (idealRadius < 15.0f)
-        idealRadius = 15.0f;
-    if (idealRadius > 38.0f)
-        idealRadius = 38.0f;
+    float slotRadius = std::sqrt(botCount * SLOT_AREA / static_cast<float>(M_PI));
+    if (slotRadius < MIN_SLOT_RADIUS)
+        slotRadius = MIN_SLOT_RADIUS;
+    if (slotRadius > MAX_SLOT_RADIUS)
+        slotRadius = MAX_SLOT_RADIUS;
 
-    float angleStep = 2.0f * static_cast<float>(M_PI) / botCount;
-    float targetAngle = angleStep * static_cast<float>(slotIndex);
+    float const roomX = ICC_BPC_CENTER_POSITION.GetPositionX();
+    float const roomY = ICC_BPC_CENTER_POSITION.GetPositionY();
+    float const slotDist = slotRadius * std::sqrt((static_cast<float>(slotIndex) + 0.5f) / botCount);
+    float const slotAngle = GOLDEN_ANGLE * static_cast<float>(slotIndex);
 
-    // Find safe angle — try assigned slot first, then nudge away from vortices
+    // Find safe angle: try the assigned slot first, then rotate it around the room center away from vortices
     static float const ANGLE_NUDGE = static_cast<float>(M_PI) / 18.0f;
     static int const MAX_NUDGE_STEPS = 18;
-    float bestAngle = targetAngle;
+    float bestAngle = slotAngle;
 
     auto isAngleSafe = [&](float angle) -> bool
     {
-        float testX = valanar->GetPositionX() + idealRadius * std::cos(angle);
-        float testY = valanar->GetPositionY() + idealRadius * std::sin(angle);
+        float testX = roomX + slotDist * std::cos(angle);
+        float testY = roomY + slotDist * std::sin(angle);
         for (Creature* vortex : vortexList)
         {
             if (!vortex || !vortex->IsAlive())
@@ -497,13 +506,13 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
     {
         for (int i = 1; i <= MAX_NUDGE_STEPS; ++i)
         {
-            float plusAngle = targetAngle + ANGLE_NUDGE * static_cast<float>(i);
+            float plusAngle = slotAngle + ANGLE_NUDGE * static_cast<float>(i);
             if (isAngleSafe(plusAngle))
             {
                 bestAngle = plusAngle;
                 break;
             }
-            float minusAngle = targetAngle - ANGLE_NUDGE * static_cast<float>(i);
+            float minusAngle = slotAngle - ANGLE_NUDGE * static_cast<float>(i);
             if (isAngleSafe(minusAngle))
             {
                 bestAngle = minusAngle;
@@ -512,25 +521,9 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
         }
     }
 
-    float targetX = valanar->GetPositionX() + idealRadius * std::cos(bestAngle);
-    float targetY = valanar->GetPositionY() + idealRadius * std::sin(bestAngle);
-    float targetZ = bot->GetPositionZ();
-
-    // Keep the slot inside the room (33 yards from its center, as the Ball of Flame flee does): Valanar is
-    // tanked near the wall, so part of the ring around him lies outside it.
-    {
-        static float const ROOM_RADIUS = 33.0f;
-        float const cx = ICC_BPC_CENTER_POSITION.GetPositionX();
-        float const cy = ICC_BPC_CENTER_POSITION.GetPositionY();
-        float const ddx = targetX - cx;
-        float const ddy = targetY - cy;
-        float const dFromCenter = std::sqrt(ddx * ddx + ddy * ddy);
-        if (dFromCenter > ROOM_RADIUS)
-        {
-            targetX = cx + ddx * (ROOM_RADIUS / dFromCenter);
-            targetY = cy + ddy * (ROOM_RADIUS / dFromCenter);
-        }
-    }
+    float const targetX = roomX + slotDist * std::cos(bestAngle);
+    float const targetY = roomY + slotDist * std::sin(bestAngle);
+    float const targetZ = bot->GetPositionZ();
 
     float distToSlot = bot->GetExactDist2d(targetX, targetY);
 
@@ -538,6 +531,8 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
     if (distToSlot <= SLOT_TOLERANCE)
     {
         spreadLockTimers[bot->GetGUID()] = now;
+        LOG_DEBUG("playerbots", "[BPC348] {} locked at room slot {}/{} radius {:.1f}", bot->GetName(), slotIndex,
+                  spreadBots.size(), slotRadius);
         return false;
     }
 
