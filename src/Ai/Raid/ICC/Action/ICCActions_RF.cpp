@@ -15,9 +15,45 @@
 #include "RtiValue.h"
 #include "Timer.h"
 #include "Vehicle.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <map>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
+
+namespace
+{
+// Ooze Flood (69789) hurts and slows everything within 25 yards of the flooding
+// stalker (Spell.dbc radius index 25). A bot counts as standing in the slime
+// below this distance and is considered safe above it (2 yards of margin).
+constexpr float ROTFACE_FLOOD_SAFE_DISTANCE = 27.0f;
+
+// Diagnostic only (#341): one [RF341] line per instance per 5 s.
+std::mutex& RfDiagMutex()
+{
+    static std::mutex m;
+    return m;
+}
+
+std::unordered_map<uint32, uint32>& RfDiagLast()
+{
+    static std::unordered_map<uint32, uint32> map;
+    return map;
+}
+
+bool RfDiagDue(uint32 instanceId, uint32 channel)
+{
+    uint32 const now = getMSTime();
+    std::lock_guard<std::mutex> lock(RfDiagMutex());
+    uint32& last = RfDiagLast()[instanceId * 4 + channel];
+    if (last != 0 && getMSTimeDiff(last, now) < 5000)
+        return false;
+    last = now;
+    return true;
+}
+}  // namespace
 
 // Rotface
 bool IccRotfaceTankPositionAction::Execute(Event /*event*/)
@@ -32,6 +68,21 @@ bool IccRotfaceTankPositionAction::Execute(Event /*event*/)
 
     if (PlayerbotAI::IsMainTank(bot))
     {
+        // Diagnostic only (#341): who holds the boss and where it stands. Changes no behaviour.
+        if (RfDiagDue(bot->GetInstanceId(), 1))
+        {
+            Unit* victim = boss->GetVictim();
+            LOG_INFO("playerbots",
+                     "[RF341] tank instance={} main_tank={} explicit={} boss_victim={} victim_is_tank={} "
+                     "boss_to_boss_spot={:.1f} tank_to_center={:.1f} tank_to_boss={:.1f} boss_casting={}",
+                     bot->GetInstanceId(), bot->GetName(), PlayerbotAI::IsExplicitMainTank(bot),
+                     victim ? victim->GetName() : "none",
+                     victim && victim->IsPlayer() && PlayerbotAI::IsTank(victim->ToPlayer()),
+                     boss->GetExactDist2d(ICC_ROTFACE_CENTER_POSITION_BOSS),
+                     bot->GetExactDist2d(ICC_ROTFACE_CENTER_POSITION), bot->GetExactDist2d(boss),
+                     boss->HasUnitState(UNIT_STATE_CASTING));
+        }
+
         bool assistTankAlive = false;
         if (Group* group = bot->GetGroup())
         {
@@ -342,6 +393,10 @@ bool IccRotfaceGroupPositionAction::HandlePuddleAvoidance(Unit* boss)
 {
     GuidVector const npcs = AI_VALUE(GuidVector, "nearest hostile npcs");
 
+    // The old loop looked at the first flooded stalker only and, below 15 yards from the room
+    // center, did nothing at all. Take the nearest flooded stalker instead.
+    Unit* nearest = nullptr;
+    float nearestDistance = FLT_MAX;
     for (auto const& npc : npcs)
     {
         Unit* unit = botAI->GetUnit(npc);
@@ -349,53 +404,103 @@ bool IccRotfaceGroupPositionAction::HandlePuddleAvoidance(Unit* boss)
             continue;
 
         float const puddleDistance = bot->GetExactDist2d(unit);
-        float const bossDistance = bot->GetExactDist2d(ICC_ROTFACE_CENTER_POSITION);
-
-        if (bossDistance < 15.0f)
-            return false;
-
-        if (puddleDistance < 30.0f)
-            return MoveAwayFromPuddle(boss, unit, puddleDistance);
+        if (puddleDistance < nearestDistance)
+        {
+            nearestDistance = puddleDistance;
+            nearest = unit;
+        }
     }
+
+    if (!nearest)
+        return false;
+
+    if (bot->GetExactDist2d(ICC_ROTFACE_CENTER_POSITION) < 15.0f)
+        return false;
+
+    if (nearestDistance < ROTFACE_FLOOD_SAFE_DISTANCE)
+        return MoveAwayFromPuddle(boss, nearest, nearestDistance);
 
     return false;
 }
 
-bool IccRotfaceGroupPositionAction::MoveAwayFromPuddle(Unit* boss, Unit* puddle, float)
+bool IccRotfaceGroupPositionAction::MoveAwayFromPuddle(Unit* boss, Unit* puddle, float puddleDistance)
 {
     if (!boss || !puddle)
         return false;
+
+    // The old rule asked for a spot 30 yards from the puddle within ONE 7-yard step, so a bot
+    // closer than 23 yards could never find one and stood in the slime. Now every step must just
+    // get farther from the puddles (the next tick continues), until the safe distance is reached.
+    GuidVector const npcs = AI_VALUE(GuidVector, "nearest hostile npcs");
+    std::vector<Unit*> puddles;
+    for (auto const& npc : npcs)
+    {
+        Unit* unit = botAI->GetUnit(npc);
+        if (unit && botAI->HasAura("Ooze Flood", unit))
+            puddles.push_back(unit);
+    }
+    if (puddles.empty())
+        puddles.push_back(puddle);
+
+    auto minDistanceTo = [&](float x, float y)
+    {
+        float best = FLT_MAX;
+        for (Unit* p : puddles)
+            best = std::min(best, p->GetDistance2d(x, y));
+        return best;
+    };
 
     float const dx = puddle->GetPositionX() - bot->GetPositionX();
     float const dy = puddle->GetPositionY() - bot->GetPositionY();
     float const angle = std::atan2(dy, dx);
 
     float const stepSize = 7.0f;
-    float const minPuddleDistance = 30.0f;
     float const minCenterDistance = 15.0f;
-    float const maxCenterDistance = 25.0f;
-    int32 const directions = 8;
+    float const maxCenterDistance = 35.0f;
+    float const minGain = 2.0f;
+    int32 const directions = 16;
+
+    float const currentMin = minDistanceTo(bot->GetPositionX(), bot->GetPositionY());
+    float bestX = 0.0f;
+    float bestY = 0.0f;
+    float bestMin = currentMin + minGain;
+    bool found = false;
 
     for (int32 i = 0; i < directions; ++i)
     {
-        float const testAngle = angle + M_PI + (i * M_PI / 4);
+        float const testAngle = angle + M_PI + (i * 2.0f * M_PI / directions);
         float const moveX = bot->GetPositionX() + stepSize * std::cos(testAngle);
         float const moveY = bot->GetPositionY() + stepSize * std::sin(testAngle);
         float const moveZ = bot->GetPositionZ();
 
-        float const newPuddleDistance = puddle->GetDistance2d(moveX, moveY);
         float const newCenterDistance = std::sqrt(std::pow(moveX - ICC_ROTFACE_CENTER_POSITION.GetPositionX(), 2) +
                                                   std::pow(moveY - ICC_ROTFACE_CENTER_POSITION.GetPositionY(), 2));
+        if (newCenterDistance < minCenterDistance || newCenterDistance > maxCenterDistance ||
+            !bot->IsWithinLOS(moveX, moveY, moveZ))
+            continue;
 
-        if (newPuddleDistance >= minPuddleDistance && newCenterDistance >= minCenterDistance &&
-            newCenterDistance <= maxCenterDistance && bot->IsWithinLOS(moveX, moveY, moveZ))
+        float const newMin = minDistanceTo(moveX, moveY);
+        if (newMin >= bestMin)
         {
-            return MoveTo(bot->GetMapId(), moveX, moveY, moveZ, false, false, false, false,
-                          MovementPriority::MOVEMENT_COMBAT);
+            bestMin = newMin;
+            bestX = moveX;
+            bestY = moveY;
+            found = true;
         }
     }
 
-    return false;
+    if (RfDiagDue(bot->GetInstanceId(), 0))
+        LOG_INFO("playerbots",
+                 "[RF341] slime instance={} bot={} class={} to_puddle={:.1f} min_puddle={:.1f} to_center={:.1f} "
+                 "found_step={} best_min={:.1f}",
+                 bot->GetInstanceId(), bot->GetName(), static_cast<uint32>(bot->getClass()), puddleDistance,
+                 currentMin, bot->GetExactDist2d(ICC_ROTFACE_CENTER_POSITION), found, found ? bestMin : 0.0f);
+
+    if (!found)
+        return false;
+
+    return MoveTo(bot->GetMapId(), bestX, bestY, bot->GetPositionZ(), false, false, false, false,
+                  MovementPriority::MOVEMENT_COMBAT);
 }
 
 bool IccRotfaceGroupPositionAction::HandleOozeTargeting()
