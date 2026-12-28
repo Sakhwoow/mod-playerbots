@@ -5445,6 +5445,55 @@ bool DsPipeCleanupAction::Execute(Event /*event*/)
     return true;
 }
 
+namespace
+{
+// Ring of Valor (map 618), task #247. A team starts on its own elevator (game objects 194582 / 194586, centres
+// (763.54, -294.54) and (763.51, -273.87)). The gates open, the elevators rise 25.38 yards in 20.1 s, the core opens the
+// fences 20.5 s after the gates and puts everyone below z 27 on the arena floor (z 28.28). A player rides the elevator.
+// A bot used to be teleported to the arena centre at the very first check after the gates, so it skipped the ride and
+// fought at once, and while it waited it hovered above the platform (a spawn point is z 3.56, the platform top is about
+// z 2.8, the client of a player lets him fall, a bot has no gravity). Now the bot stays on the platform until the ride
+// is over and is put on the platform top once while it waits.
+constexpr uint32 RV_ELEVATOR_RIDE_MS = 21500;  // the core opens the fences at 20.5 s
+constexpr float RV_ELEVATOR_X = 763.5f;
+constexpr float RV_ELEVATOR_Y[2] = {-294.5f, -273.9f};
+constexpr float RV_ELEVATOR_HALF = 8.0f;   // the platform is about 14.5 x 14.9 yards
+constexpr float RV_ELEVATOR_MAX_Z = 31.0f;  // above the arena floor (28.3) the bot is not on an elevator any more
+constexpr float RV_WAIT_MAX_Z = 10.0f;      // below this the bot stands in the shaft, not on the arena floor
+
+bool IsOnRvElevator(Player* bot)
+{
+    if (std::fabs(bot->GetPositionX() - RV_ELEVATOR_X) > RV_ELEVATOR_HALF || bot->GetPositionZ() > RV_ELEVATOR_MAX_Z)
+        return false;
+
+    for (float const y : RV_ELEVATOR_Y)
+        if (std::fabs(bot->GetPositionY() - y) <= RV_ELEVATOR_HALF)
+            return true;
+
+    return false;
+}
+
+// While the bot waits for the gates: put it on the platform top if it hovers above it. The platform height is the
+// collision height of the elevator model under the bot. Not found (no model) or far from the bot: nothing is done,
+// the core still puts the bot on the arena floor at 20.5 s.
+bool SnapToRvElevatorTop(Battleground* bg, Player* bot)
+{
+    float const x = bot->GetPositionX();
+    float const y = bot->GetPositionY();
+    float const z = bot->GetPositionZ();
+    float const top = bot->GetMap()->GetDynamicMapTree().getHeight(x, y, z + 0.5f, 3.0f, bot->GetPhaseMask());
+    if (top < z - 2.0f || top > z - 0.25f)  // -inf when nothing is hit, or the bot already stands on the platform
+        return false;
+
+    LOG_INFO("playerbots", "[RV247] {} (team {}, arena {}) hovers above the elevator at z {:.2f}, platform top {:.2f}",
+             bot->GetName(), uint32(bot->GetBgTeamId()), bg->GetInstanceID(), z, top);
+
+    bot->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TELEPORTED | AURA_INTERRUPT_FLAG_CHANGE_MAP);
+    bot->TeleportTo(bg->GetMapId(), x, y, top + 0.05f, bot->GetOrientation());
+    return true;
+}
+}  // namespace
+
 bool ArenaTactics::Execute(Event /*event*/)
 {
     if (!bot->InBattleground())
@@ -5475,6 +5524,10 @@ bool ArenaTactics::Execute(Event /*event*/)
                 bot->TeleportTo(bg->GetMapId(), startPos->GetPositionX(), startPos->GetPositionY(), startPos->GetPositionZ(), startPos->GetOrientation());
             }
         }
+        // Ring of Valor (#247): the bot waits on the elevator platform, it does not hover above it.
+        else if (bg->GetStatus() == STATUS_WAIT_JOIN && bg->GetBgTypeID() == BATTLEGROUND_RV && bot->IsAlive() &&
+                 !bot->IsBeingTeleported() && bot->GetPositionZ() < RV_WAIT_MAX_Z && IsOnRvElevator(bot))
+            SnapToRvElevatorTop(bg, bot);
         return false;
     }
 
@@ -5482,6 +5535,24 @@ bool ArenaTactics::Execute(Event /*event*/)
         return false;
 
     // Dalaran Sewers: bots left on the pipes are moved to the floor by "ds pipe stuck" -> "ds pipe cleanup" (#247).
+
+    // Ring of Valor (#247): ride the elevator like a player. The bot stays on the platform (the module puts it there as
+    // a passenger of the elevator) until the ride is over and the core has opened the fences, then goes to the centre.
+    // Before the change the bot was teleported to the arena centre at once, below.
+    if (bg->GetBgTypeID() == BATTLEGROUND_RV && bg->GetStartTime() < RV_ELEVATOR_RIDE_MS && IsOnRvElevator(bot))
+    {
+        if (bg->GetStartTime() < 1500)
+            LOG_INFO("playerbots", "[RV247] {} (team {}, arena {}) rides the elevator, {} ms after the gates at {:.1f} {:.1f} {:.1f}, passenger {}",
+                     bot->GetName(), uint32(bot->GetBgTeamId()), bg->GetInstanceID(), bg->GetStartTime(),
+                     bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetTransport() ? 1 : 0);
+        return false;
+    }
+
+    if (bg->GetBgTypeID() == BATTLEGROUND_RV && bg->GetStartTime() >= RV_ELEVATOR_RIDE_MS &&
+        bg->GetStartTime() < RV_ELEVATOR_RIDE_MS + 2000)
+        LOG_INFO("playerbots", "[RV247] {} (team {}, arena {}) ride over, {} ms after the gates at {:.1f} {:.1f} {:.1f}, passenger {}",
+                 bot->GetName(), uint32(bot->GetBgTeamId()), bg->GetInstanceID(), bg->GetStartTime(),
+                 bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetTransport() ? 1 : 0);
 
     if (bot->isMoving())
         return false;
