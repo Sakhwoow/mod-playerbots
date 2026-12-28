@@ -5,6 +5,8 @@
  */
 
 #include <algorithm>
+#include <mutex>
+#include <unordered_map>
 
 #include "GenericSpellActions.h"
 #include "SpellHistory.h"
@@ -17,6 +19,24 @@
 #include "Playerbots.h"
 #include "RtiValue.h"
 #include "Vehicle.h"
+
+// Phase 1 fixed spots (#317): one [LK317] line per bot when the boss leaves or returns to the spot. Map threads can
+// update bots in parallel, hence the lock; the map only grows with bots that ever fought the Lich King.
+static void LogLkPhase1SpotState(Player* bot, char const* role, bool offSpot, float bossToSpot)
+{
+    static std::mutex lock;
+    static std::unordered_map<ObjectGuid, bool> lastOffSpot;
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        auto const [it, inserted] = lastOffSpot.try_emplace(bot->GetGUID(), offSpot);
+        if (inserted ? !offSpot : it->second == offSpot)
+            return;
+        it->second = offSpot;
+    }
+
+    LOG_INFO("playerbots", "[LK317] phase1 {} instance={} bot={} off_spot={} boss_to_spot={:.1f}", role,
+             bot->GetInstanceId(), bot->GetName(), offSpot, bossToSpot);
+}
 
 static bool IsLkShambling(uint32 entry)
 {
@@ -3345,12 +3365,29 @@ bool IccLichKingAddsAction::HandleMeleePositioning(Unit* boss, bool hasPlague, D
         boss->HealthBelowPct(71) || hasPlague || IsHeroicLk(diff))
         return false;
 
+    // The fixed spot only works while the boss stands on it. A player tank, or a bot tank the boss is not hitting,
+    // can hold the boss elsewhere: then follow the boss, not the spot. A bot already in reach of the boss is left
+    // alone too, so it is not pulled out of range while the main tank walks the boss onto the spot (#317).
+    static constexpr float BOSS_ON_SPOT = 5.0f;
+    bool const isMainTank = PlayerbotAI::IsMainTank(bot);
+    bool offSpot = false;
+    if (!isMainTank)
+    {
+        float const bossToSpot = boss->GetExactDist2d(ICC_LICH_KING_MELEE_POSITION.GetPositionX(),
+                                                      ICC_LICH_KING_MELEE_POSITION.GetPositionY());
+        offSpot = bossToSpot > BOSS_ON_SPOT;
+        LogLkPhase1SpotState(bot, "melee", offSpot, bossToSpot);
+    }
+
     float const distToPos = bot->GetDistance(ICC_LICH_KING_MELEE_POSITION);
     if (distToPos <= 6.0f)
         return false;
 
-    if (!PlayerbotAI::IsMainTank(bot))
+    if (!isMainTank)
     {
+        if (offSpot || bot->IsWithinMeleeRange(boss))
+            return false;
+
         MoveTo(bot->GetMapId(),
                ICC_LICH_KING_MELEE_POSITION.GetPositionX(),
                ICC_LICH_KING_MELEE_POSITION.GetPositionY(),
@@ -3509,6 +3546,15 @@ bool IccLichKingAddsAction::HandleRangedPositioning(Unit* boss, bool hasPlague, 
 {
     if (!boss || !PlayerbotAI::IsRanged(bot) || boss->HealthBelowPct(71) ||
         hasPlague || IsHeroicLk(diff))
+        return false;
+
+    // Same as melee (#317): when the boss is held out of casting range of the spot, use the normal ranged approach.
+    static constexpr float BOSS_IN_CAST_RANGE = 30.0f;
+    float const bossToSpot = boss->GetExactDist2d(ICC_LICH_KING_RANGED_POSITION.GetPositionX(),
+                                                  ICC_LICH_KING_RANGED_POSITION.GetPositionY());
+    bool const offSpot = bossToSpot > BOSS_IN_CAST_RANGE;
+    LogLkPhase1SpotState(bot, "ranged", offSpot, bossToSpot);
+    if (offSpot)
         return false;
 
     if (bot->GetDistance(ICC_LICH_KING_RANGED_POSITION) > 2.0f)
