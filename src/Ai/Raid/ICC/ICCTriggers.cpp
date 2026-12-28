@@ -17,7 +17,75 @@
 #include "Trigger.h"
 #include "Vehicle.h"
 
+#include <mutex>
+#include <unordered_map>
+
 //Lord Marrogwar
+
+// Diagnostics only (#347): changes no behaviour. Grep "[LM347]" in Playerbots.log.
+// Writes one line per bot per 3 s while the bot stands in Coldflame (69146 / 70823 / 70824 / 70825),
+// so that a raid where bots "stand in the fire and do not leave" shows which link is broken:
+// no "avoid aoe" strategy (avoid=0), no real-player master (cmaster=0), the area-debuff aura not seen
+// (adebuff=0), a stuck bot (rooted, impaled, in a vehicle) or a bot that is simply not moving (moving=0).
+// The per-bot throttle map is shared by all raids, so it is guarded by a mutex.
+static void IccLmColdflameDiag(Player* bot, PlayerbotAI* botAI, Unit* boss, AiObjectContext* context)
+{
+    static constexpr uint32 coldflameAuras[] = {69146, 70823, 70824, 70825};
+
+    uint32 hitSpell = 0;
+    for (uint32 const spellId : coldflameAuras)
+    {
+        if (bot->HasAura(spellId))
+        {
+            hitSpell = spellId;
+            break;
+        }
+    }
+    if (!hitSpell || !bot->IsAlive())
+        return;
+
+    static std::mutex lock;
+    static std::unordered_map<uint64, uint32> lastLog;
+    uint32 const now = getMSTime();
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        uint32& last = lastLog[bot->GetGUID().GetRawValue()];
+        if (last && now - last < 3000)
+            return;
+        last = now;
+    }
+
+    Aura* const areaAura = context->GetValue<Aura*>("area debuff")->Get();
+    float areaRadius = 0.0f;
+    if (areaAura && areaAura->GetType() == DYNOBJ_AURA_TYPE && areaAura->GetDynobjOwner())
+        areaRadius = areaAura->GetDynobjOwner()->GetRadius();
+
+    float nearestFlame = -1.0f;
+    uint32 flames = 0;
+    std::list<Creature*> coldflames;
+    bot->GetCreatureListWithEntryInGrid(coldflames, NPC_COLDFLAME, 60.0f);
+    for (Creature* c : coldflames)
+    {
+        ++flames;
+        float const d = bot->GetExactDist2d(c);
+        if (nearestFlame < 0.0f || d < nearestFlame)
+            nearestFlame = d;
+    }
+
+    LOG_INFO("playerbots",
+             "[LM347] instance={} diff={} bot={} cls={} tank={} melee={} spell={} avoid={} cmaster={} adebuff={} "
+             "aradius={:.1f} moving={} root={} stun={} impaled={} vehicle={} storm={} flames={} nflame={:.1f} "
+             "boss={:.0f} hp={:.0f}",
+             bot->GetInstanceId(), static_cast<uint32>(bot->GetRaidDifficulty()), bot->GetName(),
+             static_cast<uint32>(bot->getClass()), PlayerbotAI::IsTank(bot) ? 1 : 0,
+             PlayerbotAI::IsMelee(bot) ? 1 : 0, hitSpell, botAI->HasStrategy("avoid aoe", BOT_STATE_COMBAT) ? 1 : 0,
+             botAI->HasGameClientMaster() ? 1 : 0, areaAura ? 1 : 0, areaRadius, bot->isMoving() ? 1 : 0,
+             bot->HasRootAura() ? 1 : 0, bot->HasUnitFlag(UNIT_FLAG_STUNNED) ? 1 : 0,
+             bot->HasAura(SPELL_LM_IMPALED) ? 1 : 0, bot->GetVehicle() ? 1 : 0,
+             botAI->GetAura("Bone Storm", boss) ? 1 : 0, flames, nearestFlame, bot->GetExactDist2d(boss),
+             bot->GetHealthPct());
+}
+
 bool IccLmTrigger::IsActive()
 {
     Unit* boss = AI_VALUE2(Unit*, "find target", "lord marrowgar");
@@ -25,6 +93,7 @@ bool IccLmTrigger::IsActive()
         return false;
 
     IccStripExperienced(bot);
+    IccLmColdflameDiag(bot, botAI, boss, context);
 
     return true;
 }
