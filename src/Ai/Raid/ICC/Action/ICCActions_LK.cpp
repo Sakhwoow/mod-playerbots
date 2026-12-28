@@ -740,6 +740,39 @@ Position const* IccLichKingWinterAction::GetMainTankPosition()
     // ticks and will reroute to the majority slot too.
     Position ref = ComputeGroupCentroid(bot);
 
+    // #316: Defile puddles from phase 2 never despawn (the summon has no duration and the transition keeps
+    // them), and a bot chasing a Val'kyr to the edge drops them on the outer ring, next to the frost spots.
+    // Skip a spot whose melee or ranged point is under a puddle; the defile evacuation below also targets
+    // these spots. No puddle (always so in the 1->2 transition) keeps the plain choice.
+    static constexpr float SPOT_DEFILE_MARGIN = 2.0f;
+    Position const* const melee[3] = {&ICC_LK_FROST1_POSITION, &ICC_LK_FROST2_POSITION, &ICC_LK_FROST3_POSITION};
+    Position const* const ranged[3] = {&ICC_LK_FROSTR1_POSITION, &ICC_LK_FROSTR2_POSITION, &ICC_LK_FROSTR3_POSITION};
+    Position const* best = nullptr;
+    float bestDist = std::numeric_limits<float>::max();
+    bool anyUnsafe = false;
+    for (int i = 0; i < 3; ++i)
+    {
+        if (!IsPositionSafeFromDefile(melee[i]->GetPositionX(), melee[i]->GetPositionY(), PLATFORM_Z,
+                                      SPOT_DEFILE_MARGIN) ||
+            !IsPositionSafeFromDefile(ranged[i]->GetPositionX(), ranged[i]->GetPositionY(), PLATFORM_Z,
+                                      SPOT_DEFILE_MARGIN))
+        {
+            anyUnsafe = true;
+            continue;
+        }
+
+        float const d = std::hypot(ref.GetPositionX() - melee[i]->GetPositionX(),
+                                   ref.GetPositionY() - melee[i]->GetPositionY());
+        if (d < bestDist)
+        {
+            bestDist = d;
+            best = melee[i];
+        }
+    }
+
+    if (anyUnsafe && best)
+        return best;
+
     return &SelectClosestOf3(ref, ICC_LK_FROST1_POSITION, ICC_LK_FROST2_POSITION, ICC_LK_FROST3_POSITION);
 }
 
@@ -2522,7 +2555,8 @@ bool IccLichKingAddsAction::HandleQuakeMechanics(Unit* boss)
     if (!bot->HasAura(SPELL_NITRO_BOOSTS))
         bot->AddAura(SPELL_NITRO_BOOSTS, bot);
 
-    if (!inbound[key])
+    bool const firstTick = !inbound[key];
+    if (firstTick)
     {
         bot->AttackStop();
         bot->CastStop();
@@ -2536,11 +2570,107 @@ bool IccLichKingAddsAction::HandleQuakeMechanics(Unit* boss)
 
     float const dx = bot->GetPositionX() - ICC_LICH_KING_CENTER_POSITION.GetPositionX();
     float const dy = bot->GetPositionY() - ICC_LICH_KING_CENTER_POSITION.GetPositionY();
-    float const targetX = ICC_LICH_KING_CENTER_POSITION.GetPositionX() + (dx / dist) * QUAKE_TARGET;
-    float const targetY = ICC_LICH_KING_CENTER_POSITION.GetPositionY() + (dy / dist) * QUAKE_TARGET;
+    float targetX = ICC_LICH_KING_CENTER_POSITION.GetPositionX() + (dx / dist) * QUAKE_TARGET;
+    float targetY = ICC_LICH_KING_CENTER_POSITION.GetPositionY() + (dy / dist) * QUAKE_TARGET;
+    float const moveZ = ICC_LICH_KING_CENTER_POSITION.GetPositionZ();
 
-    MoveTo(bot->GetMapId(), targetX, targetY, ICC_LICH_KING_CENTER_POSITION.GetPositionZ(), false, false, false, true,
-           MovementPriority::MOVEMENT_FORCED, true, false);
+    // #316: Defile puddles from phase 2 stay on the platform through the transition. The straight run in crossed
+    // them (every hit grows the puddle) and this handler pre-empts HandleDefileMechanics, so the raid walked
+    // through. With puddles around: step out of one first, pick an inner point clear of them (rotating along the
+    // 40 yd circle) and walk there around the puddles.
+    static constexpr float DEFILE_MARGIN = 3.0f;
+    static constexpr float ESCAPE_STEP = 8.0f;
+    Difficulty const diff = bot->GetRaidDifficulty();
+    std::vector<Unit*> defiles;
+    for (ObjectGuid const& guid : AI_VALUE(GuidVector, "nearest hostile npcs"))
+    {
+        Unit* unit = botAI->GetUnit(guid);
+        if (unit && unit->IsAlive() && unit->GetEntry() == DEFILE_NPC_ID)
+            defiles.push_back(unit);
+    }
+
+    if (defiles.empty())
+    {
+        MoveTo(bot->GetMapId(), targetX, targetY, moveZ, false, false, false, true, MovementPriority::MOVEMENT_FORCED,
+               true, false);
+        return true;
+    }
+
+    auto IsClear = [&](float x, float y, float margin) -> bool
+    {
+        for (Unit const* defile : defiles)
+        {
+            float const d = std::hypot(x - defile->GetPositionX(), y - defile->GetPositionY());
+            if (d < GetDefileEffectiveRadius(defile, diff) + margin)
+                return false;
+        }
+        return true;
+    };
+
+    float const baseAngle = std::atan2(dy, dx);
+    int rotation = 0;
+    if (!IsClear(targetX, targetY, DEFILE_MARGIN))
+    {
+        for (int step = 1; step <= 9 && !rotation; ++step)
+        {
+            for (int dir : {-1, 1})
+            {
+                float const angle = baseAngle + dir * step * float(M_PI) / 18.0f;
+                float const x = ICC_LICH_KING_CENTER_POSITION.GetPositionX() + QUAKE_TARGET * std::cos(angle);
+                float const y = ICC_LICH_KING_CENTER_POSITION.GetPositionY() + QUAKE_TARGET * std::sin(angle);
+                if (IsClear(x, y, DEFILE_MARGIN))
+                {
+                    targetX = x;
+                    targetY = y;
+                    rotation = dir * step * 10;
+                    break;
+                }
+            }
+        }
+    }
+
+    bool const inside = !IsClear(bot->GetPositionX(), bot->GetPositionY(), 1.0f);
+    float moveX = targetX;
+    float moveY = targetY;
+    if (inside)
+    {
+        // Out of the puddle on the side nearest the target: DefileAwareStep finds no clear path from inside one.
+        float bestDist = std::numeric_limits<float>::max();
+        for (float const reach : {ESCAPE_STEP, ESCAPE_STEP * 2.0f})
+        {
+            for (int i = 0; i < 16; ++i)
+            {
+                float const angle = i * float(M_PI) / 8.0f;
+                float const x = bot->GetPositionX() + reach * std::cos(angle);
+                float const y = bot->GetPositionY() + reach * std::sin(angle);
+                if (!IsClear(x, y, 1.0f) || DistToLkCenter2d(x, y) > dist)
+                    continue;
+                float const d = std::hypot(targetX - x, targetY - y);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    moveX = x;
+                    moveY = y;
+                }
+            }
+            if (bestDist < std::numeric_limits<float>::max())
+                break;
+        }
+    }
+    else
+    {
+        auto const [stepX, stepY] = DefileAwareStep(targetX, targetY, defiles, diff);
+        moveX = stepX;
+        moveY = stepY;
+    }
+
+    if (firstTick)
+        LOG_INFO("playerbots",
+                 "[LK316] quake return with defiles instance={} bot={} dist={:.0f} defiles={} inside={} rot={}",
+                 bot->GetInstanceId(), bot->GetName(), dist, defiles.size(), inside, rotation);
+
+    MoveTo(bot->GetMapId(), moveX, moveY, moveZ, false, false, false, true, MovementPriority::MOVEMENT_FORCED, true,
+           false);
     return true;
 }
 
