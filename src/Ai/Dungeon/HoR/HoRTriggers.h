@@ -12,6 +12,7 @@
 enum HallsOfReflectionIDs
 {
     NPC_LICH_KING_HOR_GAUNTLET = 37226,
+    NPC_LICH_KING_HOR_ESCAPE   = 36954,
 };
 
 class HoRLichKingGauntletTrigger : public Trigger

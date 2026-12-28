@@ -149,6 +149,11 @@ bool AttackersValue::IsPossibleTarget(Unit* attacker, Player* bot, float /*range
     if (attacker->isDead() || attacker->HasSpiritOfRedemptionAura())
         return false;
 
+    // Залы Отражений (карта 668): Короля-лича в побеге не убить, он бесконечно возвращает здоровье, боты должны
+    // бежать за хозяином, а не бить его (#100637). 36954 босс побега, 37226 он же во вступлении.
+    if (attacker->GetMapId() == 668 && (attacker->GetEntry() == 36954 || attacker->GetEntry() == 37226))
+        return false;
+
     // Flag checks
     if (attacker->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NON_ATTACKABLE_2))
         return false;

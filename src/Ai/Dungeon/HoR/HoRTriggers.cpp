@@ -11,5 +11,5 @@
 bool HoRLichKingGauntletTrigger::IsActive()
 {
     Unit* target = AI_VALUE(Unit*, "current target");
-    return target && target->GetEntry() == NPC_LICH_KING_HOR_GAUNTLET;
+    return target && (target->GetEntry() == NPC_LICH_KING_HOR_GAUNTLET || target->GetEntry() == NPC_LICH_KING_HOR_ESCAPE);
 }
