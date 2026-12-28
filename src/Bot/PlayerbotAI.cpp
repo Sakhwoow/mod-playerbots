@@ -5087,6 +5087,19 @@ bool PlayerbotAI::IsOpposing(uint8 race1, uint8 race2)
 
 void PlayerbotAI::RemoveShapeshift()
 {
+    // #297 diag: which bot code drops the bear form of a druid tank in raid combat. No behaviour change.
+    if (bot->IsInCombat() && bot->GetMap() && bot->GetMap()->IsRaid() &&
+        (bot->GetShapeshiftForm() == FORM_BEAR || bot->GetShapeshiftForm() == FORM_DIREBEAR))
+    {
+        std::string trail = currentEngine ? currentEngine->GetLastAction() : std::string();
+        if (trail.size() > 400)
+            trail = trail.substr(trail.size() - 400);
+        LOG_INFO("playerbots", "[DF297] remove_shapeshift bot={} map={} inst={} form={} hp={:.0f}% target={} trail={}",
+                 bot->GetName(), bot->GetMapId(), bot->GetInstanceId(), uint32(bot->GetShapeshiftForm()),
+                 bot->GetHealthPct(), bot->GetVictim() ? bot->GetVictim()->GetName() : "-",
+                 trail.empty() ? "-" : trail);
+    }
+
     RemoveAura("bear form");
     RemoveAura("dire bear form");
     RemoveAura("moonkin form");
