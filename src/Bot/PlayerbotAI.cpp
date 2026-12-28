@@ -7,6 +7,7 @@
 #include "SpellHistory.h"
 #include "AiFactory.h"
 #include "PlayerbotRepository.h"
+#include "BattleGroundTactics.h"
 #include "BudgetValues.h"
 #include "ChannelMgr.h"
 #include "CharacterPackets.h"
@@ -1530,6 +1531,11 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
             float const kbX = bot->GetPositionX();
             float const kbY = bot->GetPositionY();
             float const kbZ = bot->GetPositionZ();
+
+            // Task #319: on a Dalaran Sewers pipe the navmesh raycast of MoveKnockbackFrom stops the bot at the pipe
+            // edge; there the flight is computed like the client does it and played as a jump to the landing point.
+            if (DsPipeCleanupAction::ThrowOffPipe(bot, vcos, vsin, horizontalSpeed, verticalSpeed, false, "knockback"))
+                return;
 
             // Unit* currentTarget = GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
             // Bots are client-controlled players, so opt past the guard that protects real clients.
