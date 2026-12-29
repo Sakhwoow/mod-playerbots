@@ -108,6 +108,99 @@ static float DistToLkCenter2d(float x, float y)
                       y - ICC_LICH_KING_CENTER_POSITION.GetPositionY());
 }
 
+// Phase transition diagnostics (#381): a player saw one pull without any damage from the Lich King at the
+// transition (no Remorseless Winter) and the next pull with it. The module log cannot tell whether the boss reached
+// the centre, whether the Winter cast started or failed, and what state the boss was in. One [LK381] line per change
+// of the boss state (and at most every 5 s while it lasts), only around the 70 % and 40 % thresholds and while the
+// boss is passive, in Winter or casting the Quake. Behaviour is not changed.
+static void LogLkTransition381(Player* bot, Unit* boss)
+{
+    if (!bot || !boss || !boss->IsInCombat())
+        return;
+
+    Creature const* creature = boss->ToCreature();
+    bool const passive = creature && creature->HasReactState(REACT_PASSIVE);
+    bool const castingWinter = IccBossCastingRemorselessWinter(boss);
+    bool const hasWinter = IccBossHasRemorselessWinter(boss);
+    bool const castingQuake = boss->HasUnitState(UNIT_STATE_CASTING) && boss->FindCurrentSpellBySpellId(SPELL_QUAKE);
+    float const hp = boss->GetHealthPct();
+    bool const nearThreshold = (hp <= 72.0f && hp >= 68.0f) || (hp <= 42.0f && hp >= 38.0f);
+
+    if (!passive && !hasWinter && !castingQuake && !nearThreshold)
+        return;
+
+    uint32 genericSpell = 0;
+    if (Spell const* spell = boss->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        genericSpell = spell->GetSpellInfo()->Id;
+    uint32 channeledSpell = 0;
+    if (Spell const* spell = boss->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+        channeledSpell = spell->GetSpellInfo()->Id;
+
+    bool const stunned = boss->HasUnitState(UNIT_STATE_STUNNED);
+    bool const rooted = boss->HasUnitState(UNIT_STATE_ROOT);
+    bool const pacified = boss->HasUnitFlag(UNIT_FLAG_PACIFIED);
+    bool const silenced = boss->HasUnitFlag(UNIT_FLAG_SILENCED);
+    bool const hasVictim = boss->GetVictim() != nullptr;
+    bool const moving = boss->isMoving();
+    bool const casting = boss->HasUnitState(UNIT_STATE_CASTING);
+    int const bossDist = int(DistToLkCenter2d(boss->GetPositionX(), boss->GetPositionY()) / 5.0f) * 5;
+
+    uint64 key = 0;
+    key |= uint64(passive) << 0;
+    key |= uint64(castingWinter) << 1;
+    key |= uint64(hasWinter) << 2;
+    key |= uint64(castingQuake) << 3;
+    key |= uint64(stunned) << 4;
+    key |= uint64(rooted) << 5;
+    key |= uint64(pacified) << 6;
+    key |= uint64(silenced) << 7;
+    key |= uint64(hasVictim) << 8;
+    key |= uint64(moving) << 9;
+    key |= uint64(casting) << 10;
+    key |= uint64(bossDist / 5) << 11;
+    key ^= uint64(genericSpell) << 24;
+    key ^= uint64(channeledSpell) << 44;
+
+    static std::mutex lock;
+    static std::unordered_map<ObjectGuid, std::pair<uint64, uint32>> last;
+    uint32 const now = getMSTime();
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        auto const [it, inserted] = last.try_emplace(boss->GetGUID(), std::make_pair(key, now));
+        if (!inserted)
+        {
+            if (it->second.first == key && getMSTimeDiff(it->second.second, now) < 5000)
+                return;
+            it->second = {key, now};
+        }
+    }
+
+    uint32 inside = 0;
+    uint32 outside = 0;
+    if (Group* group = bot->GetGroup())
+    {
+        for (GroupReference* itr = group->GetFirstMember(); itr; itr = itr->next())
+        {
+            Player* member = itr->GetSource();
+            if (!member || !member->IsAlive() || member->GetMapId() != boss->GetMapId())
+                continue;
+
+            if (DistToLkCenter2d(member->GetPositionX(), member->GetPositionY()) > LK_PLATFORM_SAFE_RADIUS)
+                ++outside;
+            else
+                ++inside;
+        }
+    }
+
+    LOG_INFO("playerbots",
+             "[LK381] instance={} hp={:.1f} passive={} winter_cast={} winter_any={} quake_cast={} casting={} "
+             "generic_spell={} channeled_spell={} moving={} victim={} stunned={} rooted={} pacified={} silenced={} "
+             "boss_center_dist={} group_inside={} group_outside={}",
+             boss->GetMap()->GetInstanceId(), hp, passive, castingWinter, hasWinter, castingQuake, casting,
+             genericSpell, channeledSpell, moving, hasVictim, stunned, rooted, pacified, silenced, bossDist, inside,
+             outside);
+}
+
 // Real reach of a Defile puddle. The core script (spell_the_lich_king_defile::CorrectRange)
 // only hits targets within 10 * object scale of the puddle, and every tick of
 // Defile Grow (72756 and the heroic variants) raises the scale by 10% / 5%.
@@ -1877,6 +1970,7 @@ bool IccLichKingAddsAction::Execute(Event /*event*/)
         return false;
 
     Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    LogLkTransition381(bot, boss);
     Difficulty const diff = bot->GetRaidDifficulty();
     bool const hasPlague = botAI->HasAura("Necrotic Plague", bot);
     Unit* const terenas = bot->FindNearestCreature(NPC_TERENAS_MENETHIL_HC, 55.0f);
