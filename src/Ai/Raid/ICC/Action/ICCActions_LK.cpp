@@ -4685,6 +4685,9 @@ bool IccLichKingAddsAction::HandleVileSpiritMechanics()
 
         if (distToCenter > HUNTER_LEASH)
         {
+            if (IsLkKiteLogDue(bot->GetGUID()))
+                LOG_INFO("playerbots", "[LK343] hunter walk instance={} bot={} dist_to_center={:.0f} spirits={}",
+                         bot->GetInstanceId(), bot->GetName(), distToCenter, spiritCount);
             auto const [hx, hy] = DefileAwareStep(HUNTER_CENTER_X, HUNTER_CENTER_Y, defiles, diff);
             float hz = slotPos.GetPositionZ();
             bot->UpdateAllowedPositionZ(hx, hy, hz);
@@ -4694,9 +4697,17 @@ bool IccLichKingAddsAction::HandleVileSpiritMechanics()
 
         if (distToCenter <= HUNTER_DROP_TOLERANCE && !bot->GetSpellHistory()->HasCooldown(SPELL_FROST_TRAP1))
         {
-            if (botAI->CastSpell("frost trap", bot))
+            bool const trapped = botAI->CastSpell("frost trap", bot);
+            if (trapped || IsLkKiteLogDue(bot->GetGUID()))
+                LOG_INFO("playerbots", "[LK343] trap instance={} bot={} cast={} dist_to_center={:.0f} spirits={}",
+                         bot->GetInstanceId(), bot->GetName(), trapped, distToCenter, spiritCount);
+            if (trapped)
                 return true;
         }
+        else if (IsLkKiteLogDue(bot->GetGUID()))
+            LOG_INFO("playerbots", "[LK343] notrap instance={} bot={} dist_to_center={:.0f} cooldown={} spirits={}",
+                     bot->GetInstanceId(), bot->GetName(), distToCenter,
+                     bot->GetSpellHistory()->HasCooldown(SPELL_FROST_TRAP1), spiritCount);
 
         return false;
     }
