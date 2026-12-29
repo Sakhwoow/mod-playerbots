@@ -706,6 +706,74 @@ bool IccBpcBallOfFlameTrigger::IsActive()
 }
 
 // BQL
+
+// Diagnostics only (#357): changes no behaviour. Grep "[BQL357]" in Playerbots.log.
+// One line per tank bot per second while Lana'thel is in combat. The player report: the main tank pulls, steps
+// back toward the tank spot and stands 2-5 s, and runs to the second tank only when the second tank reaches the
+// throne. The line shows who is main/assist, who has the boss, where the bot's own movement is heading (spline
+// end, last "MoveTo" point with its priority/age/delay) and the distances to the tank spot, the boss and the
+// other tank, so that the "two movers fight" guess can be checked against real numbers.
+static void IccBqlTankDiag(Player* bot, PlayerbotAI* botAI, Unit* boss, AiObjectContext* context)
+{
+    if (!PlayerbotAI::IsTank(bot) || !bot->IsAlive() || !boss->IsAlive() || !boss->IsInCombat())
+        return;
+
+    static std::mutex lock;
+    static std::unordered_map<uint64, uint32> lastLog;
+    uint32 const now = getMSTime();
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        uint32& last = lastLog[bot->GetGUID().GetRawValue()];
+        if (last && now - last < 1000)
+            return;
+        last = now;
+    }
+
+    Player* other = nullptr;
+    if (Group* group = bot->GetGroup())
+    {
+        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        {
+            Player* member = itr->GetSource();
+            if (member && member != bot && member->IsAlive() && PlayerbotAI::IsTank(member))
+            {
+                other = member;
+                break;
+            }
+        }
+    }
+
+    Unit* mainTank = context->GetValue<Unit*>("main tank")->Get();
+    Unit* victim = boss->GetVictim();
+    Unit* target = context->GetValue<Unit*>("current target")->Get();
+
+    bool const splineActive = !bot->movespline->Finalized();
+    G3D::Vector3 const end = splineActive ? bot->movespline->FinalDestination() : G3D::Vector3(0.0f, 0.0f, 0.0f);
+    Position const endPos(end.x, end.y, end.z);
+    float const endToSpot = splineActive ? endPos.GetExactDist2d(ICC_BQL_TANK_POSITION) : -1.0f;
+    float const endToOther = (splineActive && other) ? endPos.GetExactDist2d(other) : -1.0f;
+    float const endToBoss = splineActive ? endPos.GetExactDist2d(boss) : -1.0f;
+
+    LastMovement& lm = context->GetValue<LastMovement&>("last movement")->Get();
+    uint32 const lmAge = lm.msTime ? now - lm.msTime : 0;
+
+    LOG_INFO("playerbots",
+             "[BQL357] instance={} bot={} main={} assist={} aggro={} victim={} mtank={} target={} other={} "
+             "dOther={:.1f} dSpot={:.1f} dBoss={:.1f} bossSpot={:.1f} bossHp={:.0f} mirror={} moving={} spline={} "
+             "end=({:.1f},{:.1f}) endSpot={:.1f} endOther={:.1f} endBoss={:.1f} lm=({:.1f},{:.1f}) lmPrio={} "
+             "lmAge={} lmDelay={:.0f} boss=({:.1f},{:.1f},{:.1f}) me=({:.1f},{:.1f})",
+             bot->GetInstanceId(), bot->GetName(), PlayerbotAI::IsMainTank(bot) ? 1 : 0,
+             PlayerbotAI::IsAssistTank(bot) ? 1 : 0, botAI->HasAggro(boss) ? 1 : 0,
+             victim ? victim->GetName() : "-", mainTank ? mainTank->GetName() : "-",
+             target ? target->GetName() : "-", other ? other->GetName() : "-",
+             other ? bot->GetExactDist2d(other) : -1.0f, bot->GetExactDist2d(ICC_BQL_TANK_POSITION),
+             bot->GetExactDist2d(boss), boss->GetExactDist2d(ICC_BQL_TANK_POSITION), boss->GetHealthPct(),
+             botAI->GetAura("Blood Mirror", bot) ? 1 : 0, bot->isMoving() ? 1 : 0, splineActive ? 1 : 0, end.x, end.y,
+             endToSpot, endToOther, endToBoss, lm.lastMoveToX, lm.lastMoveToY, static_cast<uint32>(lm.priority),
+             lmAge, lm.lastdelayTime, boss->GetPositionX(), boss->GetPositionY(), boss->GetPositionZ(),
+             bot->GetPositionX(), bot->GetPositionY());
+}
+
 bool IccBqlGroupPositionTrigger::IsActive()
 {
     Unit* boss = AI_VALUE2(Unit*, "find target", "blood-queen lana'thel");
@@ -716,6 +784,7 @@ bool IccBqlGroupPositionTrigger::IsActive()
         return false;
 
     IccStripExperienced(bot);
+    IccBqlTankDiag(bot, botAI, boss, context);
 
     return true;
 }
