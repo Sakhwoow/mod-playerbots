@@ -114,7 +114,11 @@ void BearDruidStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(
         new TriggerNode(
             "bear form",
-            { NextAction("dire bear form", 28.0f) }
+            // #297: was 28. Raid actions (ACTION_RAID 60 .. +7, e.g. "icc lm tank position" returning true while the
+            // assist tank stands on its spot) end the engine tick first, so the shapeshift never ran and the
+            // feral tank bot stayed humanoid for the whole fight ([DF297] noform 33 s and 53 s at Lord Marrowgar).
+            // Above every raid action, below ACTION_EMERGENCY (90), the shift is one cast and fails harmlessly.
+            { NextAction("dire bear form", ACTION_RAID + 10.0f) }
         )
     );
     triggers.push_back(
