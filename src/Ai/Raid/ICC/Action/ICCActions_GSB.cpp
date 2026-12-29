@@ -193,9 +193,21 @@ IccGunshipRocketJumpAction::GunshipSide IccGunshipRocketJumpAction::DetectShip()
 
 bool IccGunshipRocketJumpAction::Execute(Event /*event*/)
 {
-    GunshipSide const side = DetectShip();
+    GunshipSide side = DetectShip();
     if (side == GunshipSide::NONE)
-        return false;
+    {
+        // #353: бот провалился под корабль, пушек в 100 ярдах нет. Сторону берём по команде (Альянс на Небесном
+        // Молоте, Орда на Молоте Оргрима), чтобы сработал возврат на палубу ниже.
+        if (bot->IsAlive() && !bot->GetVehicle())
+        {
+            GunshipSide const teamSide = (bot->GetTeamId() == TEAM_ALLIANCE) ? GunshipSide::ALLY : GunshipSide::HORDE;
+            Position const& fallRef = (teamSide == GunshipSide::ALLY) ? ICC_GUNSHIP_ROCKET_JUMP_ALLY2 : ICC_GUNSHIP_ROCKET_JUMP_HORDE2;
+            if (bot->GetPositionZ() < fallRef.GetPositionZ() - 5.0f && bot->GetExactDist2d(fallRef) < 120.0f)
+                side = teamSide;
+        }
+        if (side == GunshipSide::NONE)
+            return false;
+    }
 
     // Z-axis correction: teleport bot back if fallen below deck
     if (!bot->GetVehicle())
@@ -205,6 +217,8 @@ bool IccGunshipRocketJumpAction::Execute(Event /*event*/)
         float const Z_THRESHOLD = zRef.GetPositionZ() - 5.0f;
         if (bot->GetPositionZ() < Z_THRESHOLD)
         {
+            LOG_INFO("playerbots", "[GSB353] {} провалился под корабль ({:.1f} {:.1f} {:.1f}), возвращаю на палубу", bot->GetName(),
+                     bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
             bot->TeleportTo(bot->GetMapId(), zDest.GetPositionX(), zDest.GetPositionY(),
                             zDest.GetPositionZ(), bot->GetOrientation());
             botAI->Reset();

@@ -439,20 +439,39 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     if (!nextTransportCheck)
     {
         nextTransportCheck = 1000;
-        Transport* newTransport = bot->GetMap()->GetTransportForPos(bot->GetPhaseMask(), bot->GetPositionX(),
-                                                                    bot->GetPositionY(), bot->GetPositionZ(), bot);
 
-        if (newTransport != bot->GetTransport())
+        // #353 (ICC, Битва на кораблях): в полёте с ракетным ускорителем (заклинание 68645, аура полёта 68721, карта 631)
+        // бот между кораблями, луч вниз не находит палубу, и ниже StopMovingOnCurrentPos обрывал прыжок в воздухе.
+        // На время полёта привязку к кораблю не пересчитываем, проверим снова сразу после приземления.
+        bool const rocketFlight = bot->GetMapId() == 631 && (bot->HasAura(68721) || bot->HasAura(68645));
+        if (rocketFlight)
         {
-            LOG_DEBUG("playerbots", "Bot {} is on a transport", bot->GetName());
+            nextTransportCheck = 200;
+        }
+        else
+        {
+            Transport* newTransport = bot->GetMap()->GetTransportForPos(bot->GetPhaseMask(), bot->GetPositionX(),
+                                                                        bot->GetPositionY(), bot->GetPositionZ(), bot);
 
-            if (bot->GetTransport())
-                bot->GetTransport()->RemovePassenger(bot, true);
+            if (newTransport != bot->GetTransport())
+            {
+                LOG_DEBUG("playerbots", "Bot {} is on a transport", bot->GetName());
 
-            if (newTransport)
-                newTransport->AddPassenger(bot, true);
+                // #353: журнал смены корабля у ботов в ЦЛК, чтобы разобрать падения под палубу при взлёте
+                if (bot->GetMapId() == 631)
+                    LOG_INFO("playerbots", "[GSB353] {} transport {} -> {} at {:.1f} {:.1f} {:.1f}", bot->GetName(),
+                             bot->GetTransport() ? bot->GetTransport()->GetEntry() : 0,
+                             newTransport ? newTransport->GetEntry() : 0, bot->GetPositionX(), bot->GetPositionY(),
+                             bot->GetPositionZ());
 
-            bot->StopMovingOnCurrentPos();
+                if (bot->GetTransport())
+                    bot->GetTransport()->RemovePassenger(bot, true);
+
+                if (newTransport)
+                    newTransport->AddPassenger(bot, true);
+
+                bot->StopMovingOnCurrentPos();
+            }
         }
     }
 
