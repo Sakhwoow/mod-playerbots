@@ -372,6 +372,18 @@ bool IccRotfaceGroupPositionAction::Execute(Event /*event*/)
     if (!boss)
         return false;
 
+    // Diagnostic only (#341): the tank line above is written only when the main tank is a bot.
+    if (Group* group = bot->GetGroup(); group && RfDiagDue(bot->GetInstanceId(), 2))
+    {
+        Player* mainTank = ObjectAccessor::FindPlayer(PlayerbotAI::GetMainTankGuid(group));
+        Unit* victim = boss->GetVictim();
+        LOG_INFO("playerbots",
+                 "[RF341] roles instance={} main_tank={} mt_is_bot={} boss_victim={} boss_to_boss_spot={:.1f}",
+                 bot->GetInstanceId(), mainTank ? mainTank->GetName() : "none",
+                 mainTank && mainTank->GetSession()->IsHeadless(), victim ? victim->GetName() : "none",
+                 boss->GetExactDist2d(ICC_ROTFACE_CENTER_POSITION_BOSS));
+    }
+
     GuidVector const npcs = AI_VALUE(GuidVector, "nearest hostile npcs");
 
     bool const hasOozeFlood = botAI->HasAura("Ooze Flood", bot);
