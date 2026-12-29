@@ -134,23 +134,19 @@ bool IccBpcMainTankAction::Execute(Event /*event*/)
     bool const isVictimOfValanar = valanar && valanar->GetVictim() == bot;
     bool const isVictimOfTaldaram = taldaram && taldaram->GetVictim() == bot;
 
-    // Move to MT position if targeted by both princes and not already close
-    static float const MT_POSITION_THRESHOLD = 15.0f;
-    if (isVictimOfValanar && isVictimOfTaldaram && bot->GetExactDist2d(ICC_BPC_MT_POSITION) > MT_POSITION_THRESHOLD)
+    // The main tank holds the princes where he meets them. He used to walk them back to ICC_BPC_MT_POSITION
+    // from anywhere farther than 15 yards: after a knockback he dragged them across the room, through the raid
+    // and the vortices, with the melee following (#366). Now he only steps back when thrown far out of the room
+    // (before the pull the princes stand 42-46 yards from its center).
+    static float const MT_LEASH_RADIUS = 45.0f;
+    float const distToCenter = bot->GetExactDist2d(ICC_BPC_CENTER_POSITION);
+    if ((isVictimOfValanar || isVictimOfTaldaram) && distToCenter > MT_LEASH_RADIUS)
     {
-        float dirX = ICC_BPC_MT_POSITION.GetPositionX() - bot->GetPositionX();
-        float dirY = ICC_BPC_MT_POSITION.GetPositionY() - bot->GetPositionY();
-        float length = std::sqrt(dirX * dirX + dirY * dirY);
-        if (length > 0.001f)
-        {
-            dirX /= length;
-            dirY /= length;
-            float moveDist = std::min(3.0f, length);
-            float moveX = bot->GetPositionX() + dirX * moveDist;
-            float moveY = bot->GetPositionY() + dirY * moveDist;
-            MoveTo(bot->GetMapId(), moveX, moveY, bot->GetPositionZ(), false, false, false, false,
-                   MovementPriority::MOVEMENT_COMBAT);
-        }
+        float const dirX = (ICC_BPC_CENTER_POSITION.GetPositionX() - bot->GetPositionX()) / distToCenter;
+        float const dirY = (ICC_BPC_CENTER_POSITION.GetPositionY() - bot->GetPositionY()) / distToCenter;
+        float const moveDist = std::min(3.0f, distToCenter - MT_LEASH_RADIUS + 1.0f);
+        MoveTo(bot->GetMapId(), bot->GetPositionX() + dirX * moveDist, bot->GetPositionY() + dirY * moveDist,
+               bot->GetPositionZ(), false, false, false, false, MovementPriority::MOVEMENT_COMBAT);
     }
 
     // Taunt princes not targeting us
