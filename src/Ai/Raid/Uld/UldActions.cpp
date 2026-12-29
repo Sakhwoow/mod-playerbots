@@ -2565,6 +2565,9 @@ bool YoggSaronOminousCloudCheatAction::Execute(Event /*event*/)
     if (!target || !target->IsAlive())
         return false;
 
+    LOG_INFO("playerbots", "[YG386] cloud killed instance={} bot={} dist_to_cloud={:.0f}", bot->GetInstanceId(),
+             bot->GetName(), bot->GetDistance2d(target->GetPositionX(), target->GetPositionY()));
+
     target->Kill(bot, target);
     return true;
 }
@@ -2915,10 +2918,10 @@ bool YoggSaronIllusionRoomAction::SetIllusionRtiTarget(YoggSaronTrigger yoggSaro
 
 bool YoggSaronIllusionRoomAction::SetBrainRtiTarget(YoggSaronTrigger yoggSaronTrigger)
 {
-    if (AI_VALUE(std::string, "rti") == "square" || !yoggSaronTrigger.IsMasterIsInBrainRoom())
+    bool const masterInBrainRoom = yoggSaronTrigger.IsMasterIsInBrainRoom();
+    if (AI_VALUE(std::string, "rti") == "square" ||
+        (!masterInBrainRoom && !yoggSaronTrigger.IsBrainDescentWithoutMaster()))
         return false;
-
-    botAI->GetAiObjectContext()->GetValue<std::string>("rti")->Set("square");
 
     Group* group = bot->GetGroup();
     if (!group)
@@ -2928,13 +2931,21 @@ bool YoggSaronIllusionRoomAction::SetBrainRtiTarget(YoggSaronTrigger yoggSaronTr
     if (!brain)
         return false;
 
+    // Метку «квадрат» ставим только когда спуск точно состоится: раньше она ставилась до проверок, и при неудаче
+    // бот навсегда оставался в комнате, потому что триггер при «квадрате» уже не включается (#386).
+    botAI->GetAiObjectContext()->GetValue<std::string>("rti")->Set("square");
+
     group->SetTargetIcon(RtiTargetValue::squareIndex, bot->GetGUID(), brain->GetGUID());
 
     Position entrancePosition = yoggSaronTrigger.GetIllusionRoomEntrancePosition();
 
+    LOG_INFO("playerbots", "[YG386] brain descent instance={} bot={} master_in_brain={} cheat={}", bot->GetInstanceId(),
+             bot->GetName(), masterInBrainRoom, botAI->HasCheat(BotCheatMask::raid));
+
     if (botAI->HasCheat(BotCheatMask::raid))
     {
-        if (Unit const* master = botAI->GetMaster())
+        // К хозяину только если он сам в комнате мозга; если хозяин танк в зале босса, к входу в мозг.
+        if (Unit const* master = masterInBrainRoom ? botAI->GetMaster() : nullptr)
         {
             Position masterPosition = master->GetPosition();
             bot->TeleportTo(bot->GetMapId(), masterPosition.GetPositionX(), masterPosition.GetPositionY(),

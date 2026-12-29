@@ -1585,10 +1585,22 @@ bool VezaxMarkOfTheFacelessTrigger::IsActive()
 Unit* YoggSaronTrigger::GetSaraIfAlive()
 {
     Unit* sara = AI_VALUE2(Unit*, "find target", "sara");
-    if (!sara || !sara->IsAlive())
+    if (sara && sara->IsAlive())
+        return sara;
+
+    // В 1 фазе Сара дружественная (фракция 35, не атакуема), боя с ней не возникает, и «find target» (он видит
+    // только тех, у кого бот в списке угрозы) её не находит. Поэтому вся тактика 1 фазы (облака, стражи у Сары)
+    // не работала (#386).
+    // Дешёвая проверка до поиска по сетке (тик каждого бота в Ульдуаре): только зал босса, Z выше 300, рядом с центром.
+    if (bot->GetPositionZ() < ULDUAR_YOGG_SARON_BOSS_ROOM_AXIS_Z_PATHING_ISSUE_DETECT ||
+        bot->GetDistance2d(ULDUAR_YOGG_SARON_MIDDLE.GetPositionX(), ULDUAR_YOGG_SARON_MIDDLE.GetPositionY()) > 100.0f)
         return nullptr;
 
-    return sara;
+    Creature* nearSara = bot->FindNearestCreature(NPC_SARA_PHASE_1, 200.0f, true);
+    if (nearSara && nearSara->IsAlive())
+        return nearSara;
+
+    return nullptr;
 }
 
 bool YoggSaronTrigger::IsPhase2()
@@ -1679,6 +1691,21 @@ bool YoggSaronTrigger::IsMasterIsInBrainRoom()
            master->GetPositionZ() > 230.0f && master->GetPositionZ() < 250.0f;
 }
 
+// Боты в комнате видения спускались к мозгу только вслед за хозяином (он должен стоять в комнате мозга). Если хозяин
+// танк (он остаётся в зале босса), мёртв или его нет в группе, никто не приказывал спускаться, и боты стояли в комнатах
+// после зачистки (#386). Тогда спускаются сами, когда в комнате целей не осталось.
+bool YoggSaronTrigger::IsBrainDescentWithoutMaster()
+{
+    Player* master = botAI->GetMaster();
+    if (master && master->IsAlive() && !PlayerbotAI::IsTank(master))
+        return false;
+
+    if (GetIllusionRoomRtiTarget() || GetNextIllusionRoomRtiTarget())
+        return false;
+
+    return true;
+}
+
 Position YoggSaronTrigger::GetIllusionRoomEntrancePosition()
 {
     if (IsInChamberOfTheAspectsIllusion())
@@ -1767,10 +1794,13 @@ Unit* YoggSaronTrigger::GetNextIllusionRoomRtiTarget()
 }
 
 // Облако, которое надо убрать читом «raid».
-// 1) Любое облако ближе 15 м к боту (стража облако вызывает, когда игрок подходит ближе 6 м). Раньше убирал только
+// 1) Любое облако ближе 12 м к боту (стража облако вызывает, когда игрок подходит ближе 6 м). Раньше убирал только
 //    бот-главный танк, и только облака в 25 м от Сары, а облака в бою ходят по кругу дальше 20 м от неё, то есть почти
 //    вне досягаемости. Если танком стоит сам игрок, бота-главного танка нет и облака не убирал никто (#283).
 // 2) Как раньше: бот-главный танк убирает облако в 25 м от Сары.
+// 3) Живыми остаётся не меньше 3 облаков из 6 (#386). Стражей в 1 фазе зовёт Сара через облака, а фаза кончается от
+//    взрывов стражей рядом с Сарой: без облаков стражей нет и 1 фаза не закончится. Раньше это не проявлялось, потому
+//    что Сару в 1 фазе бот вообще не находил (см. GetSaraIfAlive) и читы не срабатывали.
 Creature* YoggSaronTrigger::GetOminousCloudToKill()
 {
     Unit* boss = GetSaraIfAlive();
@@ -1780,18 +1810,45 @@ Creature* YoggSaronTrigger::GetOminousCloudToKill()
     if (bot->GetDistance2d(boss->GetPositionX(), boss->GetPositionY()) > 50.0f)
         return nullptr;
 
-    Creature* nearCloud = bot->FindNearestCreature(NPC_OMINOUS_CLOUD, 15.0f, true);
-    if (nearCloud && nearCloud->IsAlive())
-        return nearCloud;
+    std::list<Creature*> clouds;
+    bot->GetCreatureListWithEntryInGrid(clouds, NPC_OMINOUS_CLOUD, 200.0f);
 
-    if (PlayerbotAI::IsBotMainTank(bot))
+    uint32 aliveClouds = 0;
+    Creature* nearest = nullptr;
+    float nearestDistance = ULDUAR_YOGG_SARON_CLOUD_CHEAT_RADIUS;
+    Creature* nearSara = nullptr;
+    float nearSaraDistance = 25.0f;
+    bool const isMainTank = PlayerbotAI::IsBotMainTank(bot);
+
+    for (Creature* cloud : clouds)
     {
-        Creature* cloudNearSara = boss->FindNearestCreature(NPC_OMINOUS_CLOUD, 25.0f, true);
-        if (cloudNearSara && cloudNearSara->IsAlive())
-            return cloudNearSara;
+        if (!cloud || !cloud->IsAlive())
+            continue;
+
+        ++aliveClouds;
+
+        float const distance = bot->GetDistance2d(cloud->GetPositionX(), cloud->GetPositionY());
+        if (distance <= nearestDistance)
+        {
+            nearest = cloud;
+            nearestDistance = distance;
+        }
+
+        if (isMainTank)
+        {
+            float const distanceToSara = boss->GetDistance2d(cloud->GetPositionX(), cloud->GetPositionY());
+            if (distanceToSara <= nearSaraDistance)
+            {
+                nearSara = cloud;
+                nearSaraDistance = distanceToSara;
+            }
+        }
     }
 
-    return nullptr;
+    if (aliveClouds <= ULDUAR_YOGG_SARON_MIN_CLOUDS_ALIVE)
+        return nullptr;
+
+    return nearest ? nearest : nearSara;
 }
 
 bool YoggSaronOminousCloudCheatTrigger::IsActive()
@@ -1821,14 +1878,16 @@ bool YoggSaronResetRtiTrigger::IsActive()
 
 bool YoggSaronGuardianPositioningTrigger::IsActive()
 {
-    if (!GetSaraIfAlive())
+    if (!PlayerbotAI::IsTank(bot))
         return false;
 
-    if (!PlayerbotAI::IsTank(bot))
+    if (!GetSaraIfAlive())
         return false;
 
     GuidVector targets = AI_VALUE(GuidVector, "nearest npcs");
     bool thereIsAnyGuardian = false;
+    uint32 guardians = 0;
+    uint32 guardiansOnNonTank = 0;
 
     for (ObjectGuid const& guid : targets)
     {
@@ -1839,15 +1898,26 @@ bool YoggSaronGuardianPositioningTrigger::IsActive()
         if (unit->GetEntry() == NPC_GUARDIAN_OF_YS)
         {
             thereIsAnyGuardian = true;
+            ++guardians;
             ObjectGuid unitTargetGuid = unit->GetTarget();
             Player* targetedPlayer = botAI->GetPlayer(unitTargetGuid);
             if (!targetedPlayer || !PlayerbotAI::IsTank(targetedPlayer))
-                return false;
+                ++guardiansOnNonTank;
         }
     }
 
-    return thereIsAnyGuardian &&
-           bot->GetDistance2d(ULDUAR_YOGG_SARON_MIDDLE.GetPositionX(), ULDUAR_YOGG_SARON_MIDDLE.GetPositionY()) > 1.0f;
+    float const distanceToMiddle =
+        bot->GetDistance2d(ULDUAR_YOGG_SARON_MIDDLE.GetPositionX(), ULDUAR_YOGG_SARON_MIDDLE.GetPositionY());
+
+    if (thereIsAnyGuardian && IsYoggLogDue(bot->GetGUID()))
+        LOG_INFO("playerbots", "[YG386] guardians instance={} bot={} guardians={} on_non_tank={} dist_to_middle={:.0f}",
+                 bot->GetInstanceId(), bot->GetName(), guardians, guardiansOnNonTank, distanceToMiddle);
+
+    // Танк идёт в центр, к Саре, только когда все стражи уже на танках (иначе обычный бой подхватывает их сам).
+    if (guardiansOnNonTank > 0)
+        return false;
+
+    return thereIsAnyGuardian && distanceToMiddle > 1.0f;
 }
 
 bool YoggSaronSanityTrigger::IsActive()
@@ -2097,7 +2167,7 @@ bool YoggSaronIllusionRoomTrigger::GoToBrainRoomRequired()
     if (AI_VALUE(std::string, "rti") == "square")
         return false;
 
-    return IsMasterIsInBrainRoom();
+    return IsMasterIsInBrainRoom() || IsBrainDescentWithoutMaster();
 }
 
 bool YoggSaronIllusionRoomTrigger::SetRtiMarkRequired()
@@ -2120,6 +2190,20 @@ bool YoggSaronMoveToExitPortalTrigger::IsActive()
         return false;
 
     Creature const* brain = bot->FindNearestCreature(NPC_BRAIN, 60.0f, true);
+
+    // Журнал для разбора «боты не выходят из комнат» (#386): раз в 10 с на бота внутри уровня мозга.
+    if (IsYoggLogDue(bot->GetGUID()))
+    {
+        Player* master = botAI->GetMaster();
+        LOG_INFO("playerbots",
+                 "[YG386] brain level instance={} bot={} rti={} z={:.0f} in_room={} brain={} brain_hp={:.0f} "
+                 "brain_casting={} master_tank={} master_alive={} master_in_brain={}",
+                 bot->GetInstanceId(), bot->GetName(), AI_VALUE(std::string, "rti"), bot->GetPositionZ(),
+                 IsInIllusionRoom(), brain != nullptr, brain ? brain->GetHealthPct() : -1.0f,
+                 brain && brain->HasUnitState(UNIT_STATE_CASTING), master && PlayerbotAI::IsTank(master),
+                 master && master->IsAlive(), IsMasterIsInBrainRoom());
+    }
+
     if (!brain || !brain->IsAlive())
         return false;
 

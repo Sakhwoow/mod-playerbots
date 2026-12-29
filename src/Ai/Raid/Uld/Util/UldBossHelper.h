@@ -159,6 +159,11 @@ constexpr float ULDUAR_YOGG_SARON_STORMWIND_KEEPER_RADIUS = 150.0f;
 constexpr float ULDUAR_YOGG_SARON_ICECROWN_CITADEL_RADIUS = 150.0f;
 constexpr float ULDUAR_YOGG_SARON_CHAMBER_OF_ASPECTS_RADIUS = 150.0f;
 constexpr float ULDUAR_YOGG_SARON_BRAIN_ROOM_RADIUS = 50.0f;
+// Облака Сары (#386): читом убираем облако не дальше 12 м от бота (страж вызывается при 6 м) и оставляем живыми
+// не меньше 3 из 6: стражей в 1 фазе зовут именно облака (Сара раз в 20 с велит одному из них), без облаков
+// 1 фаза не закончится.
+constexpr float ULDUAR_YOGG_SARON_CLOUD_CHEAT_RADIUS = 12.0f;
+constexpr uint32 ULDUAR_YOGG_SARON_MIN_CLOUDS_ALIVE = 3;
 
 extern const Position ULDUAR_THORIM_NEAR_ARENA_CENTER;
 extern const Position ULDUAR_THORIM_NEAR_ENTRANCE_POSITION;
@@ -197,6 +202,9 @@ extern const Position ULDUAR_YOGG_SARON_ICECROWN_CITADEL_ENTRANCE;
 extern const Position ULDUAR_YOGG_SARON_CHAMBER_OF_ASPECTS_ENTRANCE;
 extern const Position ULDUAR_YOGG_SARON_PHASE_3_MELEE_SPOT;
 extern const Position ULDUAR_YOGG_SARON_PHASE_3_RANGED_SPOT;
+
+// Одна строка журнала [YG386] на бота раз в 10 с (#386). Миры обновляют ботов в нескольких потоках, внутри замок.
+bool IsYoggLogDue(ObjectGuid guid);
 
 class RazorscaleBossHelper : public AiObject
 {

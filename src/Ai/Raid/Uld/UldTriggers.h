@@ -362,6 +362,7 @@ public:
     bool IsInChamberOfTheAspectsIllusion();
     bool IsMasterIsInIllusionGroup();
     bool IsMasterIsInBrainRoom();
+    bool IsBrainDescentWithoutMaster();
     Position GetIllusionRoomEntrancePosition();
     Unit* GetIllusionRoomRtiTarget();
     Unit* GetNextIllusionRoomRtiTarget();

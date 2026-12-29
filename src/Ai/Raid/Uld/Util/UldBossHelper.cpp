@@ -54,6 +54,24 @@ const Position ULDUAR_YOGG_SARON_CHAMBER_OF_ASPECTS_ENTRANCE = Position(2048.63f
 const Position ULDUAR_YOGG_SARON_PHASE_3_MELEE_SPOT = Position(1998.5377f, -22.90317f, 324.8895f);
 const Position ULDUAR_YOGG_SARON_PHASE_3_RANGED_SPOT = Position(2018.7628f, -18.896868f, 327.07245f);
 
+bool IsYoggLogDue(ObjectGuid guid)
+{
+    static constexpr uint32 YOGG_LOG_INTERVAL_MS = 10000;
+    static std::mutex lock;
+    static std::unordered_map<ObjectGuid, uint32> lastLogMs;
+
+    uint32 const now = getMSTime();
+    std::lock_guard<std::mutex> guard(lock);
+    auto const [it, inserted] = lastLogMs.try_emplace(guid, now);
+    if (!inserted)
+    {
+        if (getMSTimeDiff(it->second, now) < YOGG_LOG_INTERVAL_MS)
+            return false;
+        it->second = now;
+    }
+    return true;
+}
+
 // Prevent harpoon spam
 std::unordered_map<ObjectGuid, time_t> RazorscaleBossHelper::_harpoonCooldowns;
 // Prevent role assignment spam
