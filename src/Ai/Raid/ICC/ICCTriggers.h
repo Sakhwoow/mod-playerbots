@@ -684,5 +684,7 @@ public:
 Unit* IccBpcBallOfFlameVictim(Unit* searcher, Unit** ball = nullptr);
 // true if a live Ball of Flame / Ball of Inferno Flame within 100 yards of the searcher chases this member
 bool IccBpcIsBallOfFlameVictim(Unit* searcher, Unit* member);
+// Blood Prince Council: the Kinetic Bomb this ranged damage bot has to keep in the air (nullptr if none)
+Unit* IccBpcAssignedKineticBomb(PlayerbotAI* botAI);
 
 #endif

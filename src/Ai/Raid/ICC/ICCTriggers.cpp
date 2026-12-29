@@ -690,6 +690,107 @@ bool IccBpcIsBallOfFlameVictim(Unit* searcher, Unit* member)
     return false;
 }
 
+// One ranged damage bot per Kinetic Bomb, the lowest bomb first. A hunter used to get the bomb wherever he stood
+// and ran after it across the room, and a bot with more than 18 Shadow Prison stacks (its trigger is off) still
+// got it, so nobody shot it (#367). Now: the bot that already targets the bomb keeps it, then the bots that reach
+// it without walking (hunters first among them), then the nearest one.
+Unit* IccBpcAssignedKineticBomb(PlayerbotAI* botAI)
+{
+    Player* bot = botAI->GetBot();
+    if (!PlayerbotAI::IsRangedDps(bot))
+        return nullptr;
+
+    static float const MAX_HEIGHT_DIFF = 35.0f;
+    static float const MAX_ASSIGN_RANGE = 80.0f;
+    static float const KEEP_EXTRA_RANGE = 10.0f;
+    static uint8 const MAX_PRISON_STACKS = 18;
+
+    AiObjectContext* context = botAI->GetAiObjectContext();
+    std::vector<Unit*> bombs;
+    for (ObjectGuid const guid : AI_VALUE(GuidVector, "possible targets no los"))
+    {
+        Unit* unit = botAI->GetUnit(guid);
+        if (!unit || !unit->IsAlive())
+            continue;
+
+        uint32 const entry = unit->GetEntry();
+        if (entry != NPC_KINETIC_BOMB1 && entry != NPC_KINETIC_BOMB2 && entry != NPC_KINETIC_BOMB3 &&
+            entry != NPC_KINETIC_BOMB4)
+            continue;
+
+        if (unit->GetPositionZ() - ICC_BPC_CENTER_POSITION.GetPositionZ() > MAX_HEIGHT_DIFF)
+            continue;
+
+        bombs.push_back(unit);
+    }
+
+    if (bombs.empty())
+        return nullptr;
+
+    std::sort(bombs.begin(), bombs.end(),
+              [](Unit* a, Unit* b) { return a->GetPositionZ() < b->GetPositionZ(); });
+
+    // alive ranged damage bots; a bot chased by a Ball of Flame leads it away instead
+    std::vector<Player*> shooters;
+    auto const addShooter = [&](Player* member)
+    {
+        if (!member || !member->IsAlive() || member->GetMapId() != bot->GetMapId() || !GET_PLAYERBOT_AI(member) ||
+            !PlayerbotAI::IsRangedDps(member) || IccBpcIsBallOfFlameVictim(bot, member))
+            return;
+
+        Aura* aura = botAI->GetAura("Shadow Prison", member, false, true);
+        if (aura && aura->GetStackAmount() > MAX_PRISON_STACKS)
+            return;
+
+        shooters.push_back(member);
+    };
+
+    if (Group* group = bot->GetGroup())
+    {
+        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+            addShooter(itr->GetSource());
+    }
+    else
+        addShooter(bot);
+
+    float const shootRange = sPlayerbotAIConfig.SpellDistance;
+    for (Unit* bomb : bombs)
+    {
+        size_t best = shooters.size();
+        uint32 bestTier = 0;
+        float bestDist = 0.0f;
+        for (size_t i = 0; i < shooters.size(); ++i)
+        {
+            float const dist = shooters[i]->GetExactDist2d(bomb);
+            if (dist >= MAX_ASSIGN_RANGE)
+                continue;
+
+            uint32 tier = 3;
+            if (shooters[i]->GetTarget() == bomb->GetGUID() && dist <= shootRange + KEEP_EXTRA_RANGE)
+                tier = 0;
+            else if (dist <= shootRange)
+                tier = shooters[i]->getClass() == CLASS_HUNTER ? 1 : 2;
+
+            if (best == shooters.size() || tier < bestTier || (tier == bestTier && dist < bestDist))
+            {
+                best = i;
+                bestTier = tier;
+                bestDist = dist;
+            }
+        }
+
+        if (best == shooters.size())
+            continue;
+
+        if (shooters[best] == bot)
+            return bomb;
+
+        shooters.erase(shooters.begin() + best);
+    }
+
+    return nullptr;
+}
+
 bool IccBpcBallOfFlameTrigger::IsActive()
 {
     if (PlayerbotAI::IsTank(bot))

@@ -571,90 +571,9 @@ float IccBpcAssistMultiplier::GetValue(Action* action)
             return 0.0f;
     }
 
-    // Bomb assignment check (done early so it can override shadow prison stack limits)
-    static const std::array<uint32, 4> bombEntries = {NPC_KINETIC_BOMB1, NPC_KINETIC_BOMB2, NPC_KINETIC_BOMB3,
-                                                      NPC_KINETIC_BOMB4};
-    GuidVector const bombs = AI_VALUE(GuidVector, "possible targets no los");
-
-    std::vector<Unit*> kineticBombs;
-    for (auto const& guid : bombs)
-    {
-        Unit* unit = botAI->GetUnit(guid);
-        if (!unit || !unit->IsAlive())
-            continue;
-
-        if (std::find(bombEntries.begin(), bombEntries.end(), unit->GetEntry()) == bombEntries.end())
-            continue;
-
-        if (unit->GetPositionZ() - bot->GetPositionZ() > 35.0f)
-            continue;
-
-        kineticBombs.push_back(unit);
-    }
-
-    bool botAssignedToBomb = false;
-    if (!kineticBombs.empty() && PlayerbotAI::IsRangedDps(bot) &&
-        !(aura && aura->GetStackAmount() > 18))
-    {
-        std::sort(kineticBombs.begin(), kineticBombs.end(),
-                  [](Unit* a, Unit* b) { return a->GetPositionZ() < b->GetPositionZ(); });
-
-        std::vector<Player*> rangedDps;
-        Group* group = bot->GetGroup();
-        if (group)
-        {
-            for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-            {
-                Player* member = itr->GetSource();
-                // a member chased by a ball leads it away instead (same rule as FindNearestBomb)
-                if (member && member->IsAlive() && GET_PLAYERBOT_AI(member) && botAI->IsRangedDps(member) &&
-                    !IccBpcIsBallOfFlameVictim(bot, member))
-                    rangedDps.push_back(member);
-            }
-        }
-
-        static float const MAX_ASSIGN_RANGE = 80.0f;
-        std::set<Player*> assigned;
-        for (Unit* bomb : kineticBombs)
-        {
-            Player* nearest = nullptr;
-            float nearestDist = std::numeric_limits<float>::max();
-
-            // Priority classes: hunter > druid > any
-            static constexpr std::array<uint8, 3> classPriority = {CLASS_HUNTER, CLASS_DRUID, 0};
-            for (uint8 priorityClass : classPriority)
-            {
-                nearest = nullptr;
-                nearestDist = std::numeric_limits<float>::max();
-
-                for (Player* dps : rangedDps)
-                {
-                    if (assigned.count(dps))
-                        continue;
-
-                    if (priorityClass != 0 && dps->getClass() != priorityClass)
-                        continue;
-
-                    float dist = dps->GetDistance(bomb);
-                    if (dist < nearestDist && dist < MAX_ASSIGN_RANGE)
-                    {
-                        nearestDist = dist;
-                        nearest = dps;
-                    }
-                }
-
-                if (nearest)
-                    break;
-            }
-
-            if (nearest)
-            {
-                assigned.insert(nearest);
-                if (nearest == bot)
-                    botAssignedToBomb = true;
-            }
-        }
-    }
+    // Bomb assignment check (done early so it can override shadow prison stack limits), the same rule as
+    // IccBpcKineticBombAction uses
+    bool const botAssignedToBomb = IccBpcAssignedKineticBomb(botAI) != nullptr;
 
     // Bomb-assigned bot: block target switching and non-bomb BPC actions, allow combat rotation
     if (botAssignedToBomb)

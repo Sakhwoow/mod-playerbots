@@ -220,6 +220,16 @@ void RaidIccStrategy::AppendTargetExclusions(GuidSet& exclusions, TargetValueExc
             continue;
         }
 
+        // Kinetic Bombs belong to the bot assigned to them (IccBpcAssignedKineticBomb, which attacks them
+        // directly). A bomb that has been hit is an attacker with little health, so the target choice of the
+        // other damage dealers could take it over the princes (#367).
+        if (unit->GetEntry() == NPC_KINETIC_BOMB1 || unit->GetEntry() == NPC_KINETIC_BOMB2 ||
+            unit->GetEntry() == NPC_KINETIC_BOMB3 || unit->GetEntry() == NPC_KINETIC_BOMB4)
+        {
+            exclusions.insert(guid);
+            continue;
+        }
+
         // Sindragosa: an Ice Tomb is cover for the raid and holds a raid member, nobody threatens it, so the
         // tank target value ranked it above the boss. In the last phase the main tank is allowed to choose a
         // target, and one without the explicit main tank flag (or the only tank left) went for the tomb and

@@ -539,6 +539,10 @@ bool IccBpcKineticBombAction::Execute(Event /*event*/)
         }
     }
 
+    LOG_INFO("playerbots", "[BPC367] {} takes bomb {} distance {:.1f} height {:.1f}", bot->GetName(),
+             assignedBomb->GetGUID().GetCounter(), bot->GetExactDist2d(assignedBomb),
+             assignedBomb->GetPositionZ() - BPC_FLOOR_Z);
+
     bot->SetTarget(assignedBomb->GetGUID());
     bot->SetFacingToObject(assignedBomb);
     Attack(assignedBomb);
@@ -547,100 +551,7 @@ bool IccBpcKineticBombAction::Execute(Event /*event*/)
 
 Unit* IccBpcKineticBombAction::FindNearestBomb()
 {
-    static constexpr std::array<uint32, 4> BOMB_ENTRIES = {NPC_KINETIC_BOMB1, NPC_KINETIC_BOMB2, NPC_KINETIC_BOMB3,
-                                                           NPC_KINETIC_BOMB4};
-    static float const MAX_HEIGHT_DIFF = 35.0f;
-
-    GuidVector const targets = AI_VALUE(GuidVector, "possible targets no los");
-    if (targets.empty())
-        return nullptr;
-
-    // Gather all valid bombs, sorted by Z ascending (lowest = most urgent)
-    std::vector<Unit*> kineticBombs;
-    for (auto const& guid : targets)
-    {
-        Unit* unit = botAI->GetUnit(guid);
-        if (!unit || !unit->IsAlive())
-            continue;
-
-        if (std::find(BOMB_ENTRIES.begin(), BOMB_ENTRIES.end(), unit->GetEntry()) == BOMB_ENTRIES.end())
-            continue;
-
-        if (unit->GetPositionZ() - BPC_FLOOR_Z > MAX_HEIGHT_DIFF)
-            continue;
-
-        kineticBombs.push_back(unit);
-    }
-
-    if (kineticBombs.empty())
-        return nullptr;
-
-    std::sort(kineticBombs.begin(), kineticBombs.end(),
-              [](Unit* unitA, Unit* unitB) { return unitA->GetPositionZ() < unitB->GetPositionZ(); });
-
-    // Gather alive ranged DPS bots only (no real players)
-    std::vector<Player*> rangedDps;
-    Group* group = bot->GetGroup();
-    if (group)
-    {
-        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-        {
-            Player* member = itr->GetSource();
-            // a member chased by a Ball of Flame leads it away instead; the bomb goes to someone else
-            if (member && member->IsAlive() && GET_PLAYERBOT_AI(member) && botAI->IsRangedDps(member) &&
-                !IccBpcIsBallOfFlameVictim(bot, member))
-                rangedDps.push_back(member);
-        }
-    }
-    else
-    {
-        rangedDps.push_back(bot);
-    }
-
-    // Greedy 1-to-1 assignment: hunters first, druids second, then any ranged DPS
-    static float const MAX_ASSIGN_RANGE = 80.0f;
-    std::set<Player*> assigned;
-    for (Unit* bomb : kineticBombs)
-    {
-        Player* nearest = nullptr;
-        float nearestDist = std::numeric_limits<float>::max();
-
-        // Priority classes: hunter > druid > any
-        static constexpr std::array<uint8, 3> classPriority = {CLASS_HUNTER, CLASS_DRUID, 0};
-        for (uint8 priorityClass : classPriority)
-        {
-            nearest = nullptr;
-            nearestDist = std::numeric_limits<float>::max();
-
-            for (Player* dps : rangedDps)
-            {
-                if (assigned.count(dps))
-                    continue;
-
-                if (priorityClass != 0 && dps->getClass() != priorityClass)
-                    continue;
-
-                float dist = dps->GetDistance(bomb);
-                if (dist < nearestDist && dist < MAX_ASSIGN_RANGE)
-                {
-                    nearestDist = dist;
-                    nearest = dps;
-                }
-            }
-
-            if (nearest)
-                break;
-        }
-
-        if (nearest)
-        {
-            assigned.insert(nearest);
-            if (nearest == bot)
-                return bomb;
-        }
-    }
-
-    return nullptr;
+    return IccBpcAssignedKineticBomb(botAI);
 }
 
 bool IccBpcBallOfFlameAction::Execute(Event /*event*/)
