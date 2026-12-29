@@ -279,7 +279,7 @@ bool IccBpcEmpoweredVortexAction::MaintainRangedSpacing()
         return false;
 
     // Emergency: if bot is currently inside a vortex danger zone, flee directly away
-    static float const VORTEX_AVOID_DIST = 13.0f;
+    static float const VORTEX_AVOID_DIST = 12.5f;
     std::list<Creature*> vortexList;
     bot->GetCreatureListWithEntryInGrid(vortexList, NPC_SHOCK_VORTEX, 100.0f);
     for (Creature* vortex : vortexList)
@@ -368,10 +368,12 @@ bool IccBpcEmpoweredVortexAction::MaintainRangedSpacing()
 
 bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
 {
-    auto& spreadLockTimers = IcecrownHelpers::IccState(bot->GetInstanceId()).bpcSpreadLockTimers;
-    static uint32 const SPREAD_LOCK_DURATION_MS = 250;
+    // bpcSpreadLockTimers is now only a per-bot throttle of the [BPC348B] log line
+    auto& logTimers = IcecrownHelpers::IccState(bot->GetInstanceId()).bpcSpreadLockTimers;
+    static uint32 const LOG_THROTTLE_MS = 3000;
     static float const MOVE_INCREMENT = 4.0f;
-    static float const SLOT_TOLERANCE = 2.0f;
+    static float const SPREAD_DIST = 12.0f;
+    static float const ROOM_RADIUS = 33.0f;
 
     if (PlayerbotAI::IsTank(bot))
         return false;
@@ -380,32 +382,37 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
     if (!valanar)
         return false;
 
-    // If locked in position, don't move — allow combat/healing
-    uint32 now = getMSTime();
-
-    // Prune expired entries to prevent unbounded growth
-    for (auto it = spreadLockTimers.begin(); it != spreadLockTimers.end(); )
+    uint32 const now = getMSTime();
+    for (auto it = logTimers.begin(); it != logTimers.end();)
     {
-        if (getMSTimeDiff(it->second, now) >= SPREAD_LOCK_DURATION_MS)
-            it = spreadLockTimers.erase(it);
+        if (getMSTimeDiff(it->second, now) >= LOG_THROTTLE_MS)
+            it = logTimers.erase(it);
         else
             ++it;
     }
 
-    // Collect shock vortex positions to avoid
-    static float const VORTEX_AVOID_DIST = 13.0f;
+    auto logOnce = [&](char const* what, float value)
+    {
+        if (logTimers.find(bot->GetGUID()) != logTimers.end())
+            return;
+        logTimers[bot->GetGUID()] = now;
+        LOG_INFO("playerbots", "[BPC348B] {} {} {:.1f}", bot->GetName(), what, value);
+    };
+
+    // The Empowered Shock Vortex lands on a player and hits every ally within ~12 yards of it. A bot that is
+    // already inside a vortex zone leaves it (the zone is a little wider than the damage, 12.5 vs 12, so a
+    // raid standing exactly 12 yards apart is not sent running by the neighbours' vortices - it used to be 13).
+    static float const VORTEX_AVOID_DIST = 12.5f;
     std::list<Creature*> vortexList;
     bot->GetCreatureListWithEntryInGrid(vortexList, NPC_SHOCK_VORTEX, 100.0f);
 
-    // Emergency: flee vortex even when spread-locked — 250ms lock doesn't justify standing in knockback
-    // (this used to come after the lock check below, so a locked bot never fled)
     for (Creature* vortex : vortexList)
     {
         if (!vortex || !vortex->IsAlive())
             continue;
-        if (bot->GetExactDist2d(vortex) < VORTEX_AVOID_DIST)
+        float const vortexDist = bot->GetExactDist2d(vortex);
+        if (vortexDist < VORTEX_AVOID_DIST)
         {
-            spreadLockTimers.erase(bot->GetGUID());
             float dx = bot->GetPositionX() - vortex->GetPositionX();
             float dy = bot->GetPositionY() - vortex->GetPositionY();
             float len = std::sqrt(dx * dx + dy * dy);
@@ -413,146 +420,92 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
             else { dx /= len; dy /= len; }
             float moveX = bot->GetPositionX() + dx * MOVE_INCREMENT;
             float moveY = bot->GetPositionY() + dy * MOVE_INCREMENT;
+            logOnce("flees vortex, distance", vortexDist);
             MoveTo(bot->GetMapId(), moveX, moveY, bot->GetPositionZ(), false, false, false, true,
                    MovementPriority::MOVEMENT_COMBAT);
             return true;
         }
     }
 
-    auto it = spreadLockTimers.find(bot->GetGUID());
-    if (it != spreadLockTimers.end())
-        return false;
-
-    // Collect ALL non-tank bots for spreading (melee must scatter too)
     Group* group = bot->GetGroup();
     if (!group)
         return false;
 
-    std::vector<Player*> spreadBots;
+    // The old code gave every non-tank bot a slot over the whole room and sent it there whatever its place was,
+    // so a raid already standing 12 yards apart (or ordered to stay) still ran across the room when the cast
+    // began (#348, second report). Now a bot moves only when somebody is closer than SPREAD_DIST, and only a
+    // step away from the ones that crowd it; a bot with space around it stands still and keeps fighting.
+    float pushX = 0.0f;
+    float pushY = 0.0f;
+    float nearestDist = SPREAD_DIST;
+    uint32 crowd = 0;
     for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
     {
         Player* member = itr->GetSource();
-        if (!member || !member->IsAlive())
+        if (!member || member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
             continue;
-        if (PlayerbotAI::IsTank(member))
+
+        float const dist = bot->GetExactDist2d(member);
+        if (dist >= SPREAD_DIST)
             continue;
-        spreadBots.push_back(member);
-    }
 
-    if (spreadBots.empty())
-        return false;
+        ++crowd;
+        if (dist < nearestDist)
+            nearestDist = dist;
 
-    std::sort(spreadBots.begin(), spreadBots.end(),
-              [](Player* a, Player* b) { return a->GetGUID() < b->GetGUID(); });
-
-    int slotIndex = -1;
-    for (size_t i = 0; i < spreadBots.size(); ++i)
-    {
-        if (spreadBots[i] == bot)
+        float mx = bot->GetPositionX() - member->GetPositionX();
+        float my = bot->GetPositionY() - member->GetPositionY();
+        float const mlen = std::sqrt(mx * mx + my * my);
+        if (mlen < 0.001f)
         {
-            slotIndex = static_cast<int>(i);
-            break;
+            // same spot: a fixed direction per bot, so that two bots on one spot part ways
+            float const a = static_cast<float>(bot->GetGUID().GetCounter() % 360) * static_cast<float>(M_PI) / 180.0f;
+            mx = std::cos(a);
+            my = std::sin(a);
         }
-    }
-
-    if (slotIndex < 0)
-        return false;
-
-    // Slots are laid out over the whole room (a sunflower spiral around the room center), not on a ring around
-    // Valanar. Valanar is tanked at ICC_BPC_MT_POSITION, 26 yards from the room center, so a ring around him
-    // (radius up to 38) lies mostly outside the 33-yard room; the old code then pulled every slot outside it
-    // radially onto the wall, and the ranged ended up 5-12 yards from each other in one heap (#348, #100893):
-    // the Empowered Shock Vortex hits every ally within ~12 yards of each target. A sunflower spiral keeps the
-    // area per bot equal for any bot count, so the spacing stays as large as the room allows.
-    static float const SLOT_AREA = 190.0f;      // area per bot: a sunflower spiral then keeps >= ~12 yards apart
-    static float const MIN_SLOT_RADIUS = 12.0f;
-    static float const MAX_SLOT_RADIUS = 29.0f; // room radius 33 minus a margin for the wall
-    static float const GOLDEN_ANGLE = 2.39996323f;
-
-    float const botCount = static_cast<float>(spreadBots.size());
-    float slotRadius = std::sqrt(botCount * SLOT_AREA / static_cast<float>(M_PI));
-    if (slotRadius < MIN_SLOT_RADIUS)
-        slotRadius = MIN_SLOT_RADIUS;
-    if (slotRadius > MAX_SLOT_RADIUS)
-        slotRadius = MAX_SLOT_RADIUS;
-
-    float const roomX = ICC_BPC_CENTER_POSITION.GetPositionX();
-    float const roomY = ICC_BPC_CENTER_POSITION.GetPositionY();
-    float const slotDist = slotRadius * std::sqrt((static_cast<float>(slotIndex) + 0.5f) / botCount);
-    float const slotAngle = GOLDEN_ANGLE * static_cast<float>(slotIndex);
-
-    // Find safe angle: try the assigned slot first, then rotate it around the room center away from vortices
-    static float const ANGLE_NUDGE = static_cast<float>(M_PI) / 18.0f;
-    static int const MAX_NUDGE_STEPS = 18;
-    float bestAngle = slotAngle;
-
-    auto isAngleSafe = [&](float angle) -> bool
-    {
-        float testX = roomX + slotDist * std::cos(angle);
-        float testY = roomY + slotDist * std::sin(angle);
-        for (Creature* vortex : vortexList)
+        else
         {
-            if (!vortex || !vortex->IsAlive())
-                continue;
-            float vdx = testX - vortex->GetPositionX();
-            float vdy = testY - vortex->GetPositionY();
-            if (std::sqrt(vdx * vdx + vdy * vdy) < VORTEX_AVOID_DIST)
-                return false;
+            mx /= mlen;
+            my /= mlen;
         }
-        return true;
-    };
-
-    if (!isAngleSafe(bestAngle))
-    {
-        for (int i = 1; i <= MAX_NUDGE_STEPS; ++i)
-        {
-            float plusAngle = slotAngle + ANGLE_NUDGE * static_cast<float>(i);
-            if (isAngleSafe(plusAngle))
-            {
-                bestAngle = plusAngle;
-                break;
-            }
-            float minusAngle = slotAngle - ANGLE_NUDGE * static_cast<float>(i);
-            if (isAngleSafe(minusAngle))
-            {
-                bestAngle = minusAngle;
-                break;
-            }
-        }
+        float const weight = SPREAD_DIST - dist;
+        pushX += mx * weight;
+        pushY += my * weight;
     }
 
-    float const targetX = roomX + slotDist * std::cos(bestAngle);
-    float const targetY = roomY + slotDist * std::sin(bestAngle);
-    float const targetZ = bot->GetPositionZ();
-
-    float distToSlot = bot->GetExactDist2d(targetX, targetY);
-
-    // Close enough to slot — lock position
-    if (distToSlot <= SLOT_TOLERANCE)
-    {
-        spreadLockTimers[bot->GetGUID()] = now;
-        LOG_DEBUG("playerbots", "[BPC348] {} locked at room slot {}/{} radius {:.1f}", bot->GetName(), slotIndex,
-                  spreadBots.size(), slotRadius);
+    if (crowd == 0)
         return false;
+
+    float const plen = std::sqrt(pushX * pushX + pushY * pushY);
+    if (plen < 0.001f)
+        return false;
+    pushX /= plen;
+    pushY /= plen;
+
+    float const step = std::min(MOVE_INCREMENT, SPREAD_DIST - nearestDist + 1.0f);
+    float moveX = bot->GetPositionX() + pushX * step;
+    float moveY = bot->GetPositionY() + pushY * step;
+
+    // never out of the room
+    float const cx = ICC_BPC_CENTER_POSITION.GetPositionX();
+    float const cy = ICC_BPC_CENTER_POSITION.GetPositionY();
+    float const ddx = moveX - cx;
+    float const ddy = moveY - cy;
+    float const dFromCenter = std::sqrt(ddx * ddx + ddy * ddy);
+    if (dFromCenter > ROOM_RADIUS)
+    {
+        moveX = cx + ddx * (ROOM_RADIUS / dFromCenter);
+        moveY = cy + ddy * (ROOM_RADIUS / dFromCenter);
     }
 
-    // Move toward assigned slot
-    float dx = targetX - bot->GetPositionX();
-    float dy = targetY - bot->GetPositionY();
-    float len = std::sqrt(dx * dx + dy * dy);
-    if (len < 0.001f)
+    if (bot->GetExactDist2d(moveX, moveY) < 1.0f)
         return false;
 
-    dx /= len;
-    dy /= len;
-    float step = std::min(MOVE_INCREMENT, distToSlot);
-    float moveX = bot->GetPositionX() + dx * step;
-    float moveY = bot->GetPositionY() + dy * step;
-
-    if (bot->IsWithinLOS(moveX, moveY, targetZ))
+    float const moveZ = bot->GetPositionZ();
+    if (bot->IsWithinLOS(moveX, moveY, moveZ))
     {
-        MoveTo(bot->GetMapId(), moveX, moveY, targetZ, false, false, false, true,
-               MovementPriority::MOVEMENT_COMBAT);
+        logOnce("steps off crowd, nearest", nearestDist);
+        MoveTo(bot->GetMapId(), moveX, moveY, moveZ, false, false, false, true, MovementPriority::MOVEMENT_COMBAT);
     }
 
     return false;
