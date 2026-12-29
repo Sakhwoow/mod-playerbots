@@ -178,13 +178,10 @@ bool IccGunshipRocketJumpTrigger::IsActive()
 
     // #353: бот провалился под свой корабль (при взлёте или после обрыва прыжка). Пушки рядом уже нет,
     // капитана в 60 ярдах нет, и обычная ветка никогда не сработает. Включаем действие, оно вернёт бота на палубу.
-    if (bot->IsAlive() && !bot->GetVehicle())
-    {
-        Position const& ref = (bot->GetTeamId() == TEAM_ALLIANCE) ? ICC_GUNSHIP_ROCKET_JUMP_ALLY2
-                                                                  : ICC_GUNSHIP_ROCKET_JUMP_HORDE2;
-        if (bot->GetPositionZ() < ref.GetPositionZ() - 5.0f && bot->GetExactDist2d(ref) < 120.0f)
-            return true;
-    }
+    // Бот-пассажир корабля и бот над палубой сюда не попадают (см. IccGunshipBotFellBelowShip).
+    if (IccGunshipBotFellBelowShip(bot, (bot->GetTeamId() == TEAM_ALLIANCE) ? ICC_GUNSHIP_ROCKET_JUMP_ALLY2
+                                                                           : ICC_GUNSHIP_ROCKET_JUMP_HORDE2))
+        return true;
 
     Unit* saurfang = bot->FindNearestCreature(NPC_HIGH_OVERLORD_SAURFANG, 60.0f);
     if (saurfang && saurfang->IsAlive() && saurfang->IsHostileTo(bot))

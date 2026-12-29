@@ -43,7 +43,23 @@ inline const Position ICC_GUNSHIP_ROCKET_JUMP_HORDE = Position (-449.5343f, 2477
 inline const Position ICC_GUNSHIP_ROCKET_JUMP_HORDE2 = Position (-429.81586f, 2400.6804f, 471.56537f);
 inline const Position ICC_GUNSHIP_ROCKET_JUMP_HORDE_MIDDLE_POINT = Position(-449.17645f, 2449.2705f, 470.9257f);
 inline const Position ICC_GUNSHIP_ROCKET_JUMP_HORDE_FRIENDLY_POINT = Position(-444.74533f, 2420.1208f, 470.78748f);
-inline const Position ICC_DBS_TANK_POSITION = Position(-494.26517f, 2211.549f, 541.11414f);
+// #353: бот провалился под свой корабль. Условия узкие, чтобы не выбросить в воздух бота на палубе:
+// не пассажир корабля (на взлетающем корабле палуба в пути ниже эталона, это нормально), не в машине, не в полёте
+// с ракетным ускорителем, Z ниже эталона на 5, рядом по плоскости, и под ним в 30 ярдах нет палубы ни одного корабля.
+inline bool IccGunshipBotFellBelowShip(Player* bot, Position const& ref)
+{
+    if (!bot->IsAlive() || bot->GetVehicle() || bot->GetTransport())
+        return false;
+    if (bot->HasAura(68721) || bot->HasAura(68645))
+        return false;
+    if (bot->GetPositionZ() >= ref.GetPositionZ() - 5.0f || bot->GetExactDist2d(ref) >= 120.0f)
+        return false;
+    Map* map = bot->GetMap();
+    return map && !map->GetTransportForPos(bot->GetPhaseMask(), bot->GetPositionX(), bot->GetPositionY(),
+                                           bot->GetPositionZ(), bot);
+}
+
+inline const Position ICC_DBS_TANK_POSITION= Position(-494.26517f, 2211.549f, 541.11414f);
 inline const Position ICC_FESTERGUT_TANK_POSITION = Position(4269.1772f, 3144.7673f, 360.38577f);
 inline const Position ICC_FESTERGUT_RANGED_SPORE = Position(4264.3623f, 3120.889f, 360.38565f); //old closer to gates 4261.143f, 3109.4146f, 360.38605f
 inline const Position ICC_FESTERGUT_RANGED_SPORE_2 = Position(4288.7974f, 3115.6274f, 360.38577f); //new position

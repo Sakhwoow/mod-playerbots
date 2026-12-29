@@ -443,7 +443,13 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         // #353 (ICC, Битва на кораблях): в полёте с ракетным ускорителем (заклинание 68645, аура полёта 68721, карта 631)
         // бот между кораблями, луч вниз не находит палубу, и ниже StopMovingOnCurrentPos обрывал прыжок в воздухе.
         // На время полёта привязку к кораблю не пересчитываем, проверим снова сразу после приземления.
-        bool const rocketFlight = bot->GetMapId() == 631 && (bot->HasAura(68721) || bot->HasAura(68645));
+        // Бота при этом НЕ отвязываем: прыжок запущен с палубы, где бот пассажир корабля, поэтому сплайн построен
+        // в координатах этого корабля (MoveSplineInit: TransformForTransport при MOVEMENTFLAG_ONTRANSPORT), а
+        // Unit::UpdateSplinePosition на каждом такте пишет смещение в m_movementInfo.transport.pos. Позиция от сплайна
+        // и от Transport::UpdatePassengerPositions совпадает, бота никуда не откатывает. Отвязка посреди такого сплайна
+        // оставила бы смещения корабля как мировые координаты. Пропуск действует только пока сплайн идёт.
+        bool const rocketFlight = bot->GetMapId() == 631 && (bot->HasAura(68721) || bot->HasAura(68645)) &&
+                                  !bot->movespline->Finalized();
         if (rocketFlight)
         {
             nextTransportCheck = 200;

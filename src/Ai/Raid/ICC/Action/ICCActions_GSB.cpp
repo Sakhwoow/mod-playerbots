@@ -198,13 +198,12 @@ bool IccGunshipRocketJumpAction::Execute(Event /*event*/)
     {
         // #353: бот провалился под корабль, пушек в 100 ярдах нет. Сторону берём по команде (Альянс на Небесном
         // Молоте, Орда на Молоте Оргрима), чтобы сработал возврат на палубу ниже.
-        if (bot->IsAlive() && !bot->GetVehicle())
-        {
-            GunshipSide const teamSide = (bot->GetTeamId() == TEAM_ALLIANCE) ? GunshipSide::ALLY : GunshipSide::HORDE;
-            Position const& fallRef = (teamSide == GunshipSide::ALLY) ? ICC_GUNSHIP_ROCKET_JUMP_ALLY2 : ICC_GUNSHIP_ROCKET_JUMP_HORDE2;
-            if (bot->GetPositionZ() < fallRef.GetPositionZ() - 5.0f && bot->GetExactDist2d(fallRef) < 120.0f)
-                side = teamSide;
-        }
+        // Не для пассажира корабля и не для бота над палубой: см. IccGunshipBotFellBelowShip.
+        GunshipSide const teamSide = (bot->GetTeamId() == TEAM_ALLIANCE) ? GunshipSide::ALLY : GunshipSide::HORDE;
+        Position const& fallRef =
+            (teamSide == GunshipSide::ALLY) ? ICC_GUNSHIP_ROCKET_JUMP_ALLY2 : ICC_GUNSHIP_ROCKET_JUMP_HORDE2;
+        if (IccGunshipBotFellBelowShip(bot, fallRef))
+            side = teamSide;
         if (side == GunshipSide::NONE)
             return false;
     }
