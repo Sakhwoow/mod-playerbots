@@ -4887,101 +4887,121 @@ bool IccLichKingAddsAction::IsValkyr(Unit* unit)
     return IsLkValkyr(unit);
 }
 
-bool IccLichKingAddsAction::ApplyCCToValkyr(Unit* valkyr)
+// One [LK387] "no cast" line per bot per 5 s (#387); map threads of different raids update bots in parallel.
+static bool IsLkValkyrCcLogDue(ObjectGuid guid)
 {
-    switch (bot->getClass())
+    static constexpr uint32 CC_LOG_INTERVAL_MS = 5000;
+    static std::mutex lock;
+    static std::unordered_map<ObjectGuid, uint32> lastLogMs;
+
+    uint32 const now = getMSTime();
+    std::lock_guard<std::mutex> guard(lock);
+    auto const [it, inserted] = lastLogMs.try_emplace(guid, now);
+    if (!inserted)
+    {
+        if (getMSTimeDiff(it->second, now) < CC_LOG_INTERVAL_MS)
+            return false;
+        it->second = now;
+    }
+    return true;
+}
+
+// Stuns first, then slows. Immune mechanics of the Val'kyr (root, freeze, horror, incapacitate, fear...) are
+// skipped by CanCastSpell (IsImmunedToSpell), the Val'kyr only takes stun and snare.
+static std::vector<char const*> const& LkValkyrCcSpells(uint8 botClass)
+{
+    static std::vector<char const*> const mage = {"Deep Freeze", "Cone of Cold", "Frostbolt", "Slow"};
+    static std::vector<char const*> const druid = {"Bash", "Maim"};
+    static std::vector<char const*> const paladin = {"Hammer of Justice"};
+    static std::vector<char const*> const warrior = {"Concussion Blow", "Shockwave", "Intercept", "Charge",
+                                                      "Hamstring", "Piercing Howl"};
+    static std::vector<char const*> const hunter = {"Concussive Shot", "Wing Clip"};
+    static std::vector<char const*> const rogue = {"Kidney Shot", "Deadly Throw"};
+    static std::vector<char const*> const shaman = {"Frost Shock", "Earthbind Totem"};
+    static std::vector<char const*> const dk = {"Chains of Ice", "Desecration"};
+    static std::vector<char const*> const priest = {"Mind Flay"};
+    static std::vector<char const*> const warlock = {"Shadowfury", "Curse of Exhaustion"};
+    static std::vector<char const*> const none;
+
+    switch (botClass)
     {
         case CLASS_MAGE:
-            if (!botAI->HasAura("Deep Freeze", valkyr) && botAI->CanCastSpell("Deep Freeze", valkyr))
-                return botAI->CastSpell("Deep Freeze", valkyr);
-            if (!botAI->HasAura("Frost Nova", valkyr) && botAI->CanCastSpell("Frost Nova", valkyr))
-                return botAI->CastSpell("Frost Nova", valkyr);
-            if (!botAI->HasAura("Cone of Cold", valkyr) && botAI->CanCastSpell("Cone of Cold", valkyr))
-                return botAI->CastSpell("Cone of Cold", valkyr);
-            if (!botAI->HasAura("Frostbolt", valkyr) && botAI->CanCastSpell("Frostbolt", valkyr))
-                return botAI->CastSpell("Frostbolt", valkyr);
-            if (!botAI->HasAura("Slow", valkyr) && botAI->CanCastSpell("Slow", valkyr))
-                return botAI->CastSpell("Slow", valkyr);
-            break;
+            return mage;
         case CLASS_DRUID:
-            if (!botAI->HasAura("Bash", valkyr) && botAI->CanCastSpell("Bash", valkyr))
-                return botAI->CastSpell("Bash", valkyr);
-            if (!botAI->HasAura("Maim", valkyr) && botAI->CanCastSpell("Maim", valkyr))
-                return botAI->CastSpell("Maim", valkyr);
-            break;
+            return druid;
         case CLASS_PALADIN:
-            if (!botAI->HasAura("Hammer of Justice", valkyr) && botAI->CanCastSpell("Hammer of Justice", valkyr))
-                return botAI->CastSpell("Hammer of Justice", valkyr);
-            break;
+            return paladin;
         case CLASS_WARRIOR:
-            if (!botAI->HasAura("Concussion Blow", valkyr) && botAI->CanCastSpell("Concussion Blow", valkyr))
-                return botAI->CastSpell("Concussion Blow", valkyr);
-            if (!botAI->HasAura("Shockwave", valkyr) && botAI->CanCastSpell("Shockwave", valkyr))
-                return botAI->CastSpell("Shockwave", valkyr);
-            if (!botAI->HasAura("Intercept", valkyr) && botAI->CanCastSpell("Intercept", valkyr))
-                return botAI->CastSpell("Intercept", valkyr);
-            if (!botAI->HasAura("Charge", valkyr) && botAI->CanCastSpell("Charge", valkyr))
-                return botAI->CastSpell("Charge", valkyr);
-            if (!botAI->HasAura("Hamstring", valkyr) && botAI->CanCastSpell("Hamstring", valkyr))
-                return botAI->CastSpell("Hamstring", valkyr);
-            if (!botAI->HasAura("Piercing Howl", valkyr) && botAI->CanCastSpell("Piercing Howl", valkyr))
-                return botAI->CastSpell("Piercing Howl", valkyr);
-            break;
+            return warrior;
         case CLASS_HUNTER:
-            if (!botAI->HasAura("Intimidation", valkyr) && botAI->CanCastSpell("Intimidation", valkyr))
-                return botAI->CastSpell("Intimidation", valkyr);
-            if (!botAI->HasAura("Concussive Shot", valkyr) && botAI->CanCastSpell("Concussive Shot", valkyr))
-                return botAI->CastSpell("Concussive Shot", valkyr);
-            if (!botAI->HasAura("Wing Clip", valkyr) && botAI->CanCastSpell("Wing Clip", valkyr))
-                return botAI->CastSpell("Wing Clip", valkyr);
-            if (!botAI->HasAura("Freezing Trap", valkyr) && botAI->CanCastSpell("Freezing Trap", valkyr))
-                return botAI->CastSpell("Freezing Trap", valkyr);
-            break;
+            return hunter;
         case CLASS_ROGUE:
-            if (!botAI->HasAura("Kidney Shot", valkyr) && botAI->CanCastSpell("Kidney Shot", valkyr))
-                return botAI->CastSpell("Kidney Shot", valkyr);
-            if (!botAI->HasAura("Gouge", valkyr) && botAI->CanCastSpell("Gouge", valkyr))
-                return botAI->CastSpell("Gouge", valkyr);
-            if (!botAI->HasAura("Blind", valkyr) && botAI->CanCastSpell("Blind", valkyr))
-                return botAI->CastSpell("Blind", valkyr);
-            if (!botAI->HasAura("Deadly Throw", valkyr) && botAI->CanCastSpell("Deadly Throw", valkyr))
-                return botAI->CastSpell("Deadly Throw", valkyr);
-            break;
+            return rogue;
         case CLASS_SHAMAN:
-            if (!botAI->HasAura("Thunderstorm", valkyr) && botAI->CanCastSpell("Thunderstorm", valkyr))
-                return botAI->CastSpell("Thunderstorm", valkyr);
-            if (!botAI->HasAura("Frost Shock", valkyr) && botAI->CanCastSpell("Frost Shock", valkyr))
-                return botAI->CastSpell("Frost Shock", valkyr);
-            if (!botAI->HasAura("Earthbind Totem", valkyr) && botAI->CanCastSpell("Earthbind Totem", valkyr))
-                return botAI->CastSpell("Earthbind Totem", valkyr);
-            break;
+            return shaman;
         case CLASS_DEATH_KNIGHT:
-            if (!botAI->HasAura("Hungering Cold", valkyr) && botAI->CanCastSpell("Hungering Cold", valkyr))
-                return botAI->CastSpell("Hungering Cold", valkyr);
-            if (!botAI->HasAura("Gnaw", valkyr) && botAI->CanCastSpell("Gnaw", valkyr))
-                return botAI->CastSpell("Gnaw", valkyr);
-            if (!botAI->HasAura("Chains of Ice", valkyr) && botAI->CanCastSpell("Chains of Ice", valkyr))
-                return botAI->CastSpell("Chains of Ice", valkyr);
-            if (!botAI->HasAura("Desecration", valkyr) && botAI->CanCastSpell("Desecration", valkyr))
-                return botAI->CastSpell("Desecration", valkyr);
-            break;
+            return dk;
         case CLASS_PRIEST:
-            if (!botAI->HasAura("Psychic Horror", valkyr) && botAI->CanCastSpell("Psychic Horror", valkyr))
-                return botAI->CastSpell("Psychic Horror", valkyr);
-            if (!botAI->HasAura("Mind Flay", valkyr) && botAI->CanCastSpell("Mind Flay", valkyr))
-                return botAI->CastSpell("Mind Flay", valkyr);
-            break;
+            return priest;
         case CLASS_WARLOCK:
-            if (!botAI->HasAura("Shadowfury", valkyr) && botAI->CanCastSpell("Shadowfury", valkyr))
-                return botAI->CastSpell("Shadowfury", valkyr);
-            if (!botAI->HasAura("Death Coil", valkyr) && botAI->CanCastSpell("Death Coil", valkyr))
-                return botAI->CastSpell("Death Coil", valkyr);
-            if (!botAI->HasAura("Curse of Exhaustion", valkyr) && botAI->CanCastSpell("Curse of Exhaustion", valkyr))
-                return botAI->CastSpell("Curse of Exhaustion", valkyr);
-            break;
+            return warlock;
         default:
-            break;
+            return none;
     }
+}
+
+bool IccLichKingAddsAction::ApplyCCToValkyr(Unit* valkyr)
+{
+    // Every candidate is tried until one is really cast. Before #387 the first spell that CanCastSpell accepted
+    // ended the search, and CanCastSpell also says yes when the target is out of range, so a bot beyond 10 yards
+    // stopped at Cone of Cold / Concussion Blow / Hammer of Justice and never reached its ranged slow. Pet
+    // spells (Intimidation, Gnaw) are left out: PlayerbotAI::CastSpell toggles their auto-cast instead of casting.
+    std::string tried;
+    float const dist = bot->GetExactDist(valkyr);
+    for (char const* name : LkValkyrCcSpells(bot->getClass()))
+    {
+        if (botAI->HasAura(name, valkyr))
+            continue;
+
+        uint32 const spellId = context->GetValue<uint32>("spell id", name)->Get();
+        SpellInfo const* spellInfo = spellId ? sSpellMgr->GetSpellInfo(spellId) : nullptr;
+        if (!spellInfo)
+            continue;
+
+        if (Pet* pet = bot->GetPet(); pet && pet->HasSpell(spellId))
+            continue;
+
+        // area spells around the caster have no range of their own, radius 10 is the widest of the list
+        float maxRange = spellInfo->GetMaxRange(false, bot);
+        if (maxRange <= 0.0f)
+            maxRange = 10.0f;
+        if (dist > maxRange + bot->GetCombatReach() + valkyr->GetCombatReach())
+        {
+            tried += std::string(name) + ":range ";
+            continue;
+        }
+
+        if (!botAI->CanCastSpell(name, valkyr))
+        {
+            tried += std::string(name) + ":cant ";
+            continue;
+        }
+
+        if (botAI->CastSpell(name, valkyr))
+        {
+            LOG_INFO("playerbots", "[LK387] cc cast instance={} bot={} class={} spell={} dist={:.1f}",
+                     bot->GetInstanceId(), bot->GetName(), uint32(bot->getClass()), name, dist);
+            return true;
+        }
+
+        tried += std::string(name) + ":failed ";
+    }
+
+    if (!tried.empty() && IsLkValkyrCcLogDue(bot->GetGUID()))
+        LOG_INFO("playerbots",
+                 "[LK387] cc none instance={} bot={} class={} dist={:.1f} valkyr_hp={:.0f} stunned={} tried={}",
+                 bot->GetInstanceId(), bot->GetName(), uint32(bot->getClass()), dist, valkyr->GetHealthPct(),
+                 valkyr->HasUnitState(UNIT_STATE_STUNNED), tried);
 
     return false;
 }
