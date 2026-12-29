@@ -72,6 +72,15 @@ static void IccLmColdflameDiag(Player* bot, PlayerbotAI* botAI, Unit* boss, AiOb
             nearestFlame = d;
     }
 
+    LastMovement& lastMove = context->GetValue<LastMovement&>("last movement")->Get();
+    float patchDist = -1.0f;
+    if (areaAura && areaAura->GetType() == DYNOBJ_AURA_TYPE && areaAura->GetDynobjOwner())
+        patchDist = bot->GetExactDist2d(areaAura->GetDynobjOwner());
+    LOG_INFO("playerbots", "[LM347] pos instance={} bot={} ms={} x={:.1f} y={:.1f} patch={:.1f} prio={} wait={:.0f}",
+             bot->GetInstanceId(), bot->GetName(), now, bot->GetPositionX(), bot->GetPositionY(), patchDist,
+             static_cast<uint32>(lastMove.priority),
+             lastMove.lastdelayTime + lastMove.msTime > now ? lastMove.lastdelayTime + lastMove.msTime - now : 0.0f);
+
     LOG_INFO("playerbots",
              "[LM347] instance={} diff={} bot={} cls={} tank={} melee={} spell={} avoid={} cmaster={} adebuff={} "
              "aradius={:.1f} moving={} root={} stun={} impaled={} vehicle={} storm={} flames={} nflame={:.1f} "
