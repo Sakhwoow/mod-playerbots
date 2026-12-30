@@ -87,7 +87,7 @@ uint8 AiFactory::GetPlayerSpecTab(Player* bot)
 {
     if (!bot)
     {
-        ReportNullPlayer("GetPlayerSpecTab", __builtin_return_address(0));
+        ReportNullPlayer("GetPlayerSpecTab", PLAYERBOTS_CALLER_ADDRESS());
         return 0;
     }
 
@@ -136,7 +136,7 @@ std::map<uint8, uint32> AiFactory::GetPlayerSpecTabs(Player* bot)
     std::map<uint8, uint32> tabs = {{0, 0}, {0, 0}, {0, 0}};
     if (!bot)
     {
-        ReportNullPlayer("GetPlayerSpecTabs", __builtin_return_address(0));
+        ReportNullPlayer("GetPlayerSpecTabs", PLAYERBOTS_CALLER_ADDRESS());
         return tabs;
     }
 
@@ -174,7 +174,7 @@ BotRoles AiFactory::GetPlayerRoles(Player* player)
     BotRoles role = BOT_ROLE_NONE;
     if (!player)
     {
-        ReportNullPlayer("GetPlayerRoles", __builtin_return_address(0));
+        ReportNullPlayer("GetPlayerRoles", PLAYERBOTS_CALLER_ADDRESS());
         return role;
     }
 
@@ -229,7 +229,7 @@ std::string AiFactory::GetPlayerSpecName(Player* player)
     std::string specName;
     if (!player)
     {
-        ReportNullPlayer("GetPlayerSpecName", __builtin_return_address(0));
+        ReportNullPlayer("GetPlayerSpecName", PLAYERBOTS_CALLER_ADDRESS());
         return specName;
     }
 

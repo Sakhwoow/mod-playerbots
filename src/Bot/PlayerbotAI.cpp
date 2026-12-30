@@ -2168,7 +2168,7 @@ bool PlayerbotAI::IsRanged(Player* player, bool bySpec)
 {
     if (!player)
     {
-        AiFactory::ReportNullPlayer("IsRanged", __builtin_return_address(0));  // #87
+        AiFactory::ReportNullPlayer("IsRanged", PLAYERBOTS_CALLER_ADDRESS());  // #87
         return false;
     }
 
@@ -2543,7 +2543,7 @@ bool PlayerbotAI::IsTank(Player* player, bool bySpec)
 {
     if (!player)
     {
-        AiFactory::ReportNullPlayer("IsTank", __builtin_return_address(0));  // #87
+        AiFactory::ReportNullPlayer("IsTank", PLAYERBOTS_CALLER_ADDRESS());  // #87
         return false;
     }
 
@@ -2587,7 +2587,7 @@ bool PlayerbotAI::IsHeal(Player* player, bool bySpec)
 {
     if (!player)
     {
-        AiFactory::ReportNullPlayer("IsHeal", __builtin_return_address(0));  // #87
+        AiFactory::ReportNullPlayer("IsHeal", PLAYERBOTS_CALLER_ADDRESS());  // #87
         return false;
     }
 
@@ -2630,7 +2630,7 @@ bool PlayerbotAI::IsDps(Player* player, bool bySpec)
 {
     if (!player)
     {
-        AiFactory::ReportNullPlayer("IsDps", __builtin_return_address(0));  // #87
+        AiFactory::ReportNullPlayer("IsDps", PLAYERBOTS_CALLER_ADDRESS());  // #87
         return false;
     }
 

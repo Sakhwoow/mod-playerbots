@@ -10,6 +10,13 @@
 #include "Common.h"
 #include <map>
 
+// #87: address of the caller for [NULLSPEC87] log lines; GCC/Clang only, other compilers log 0.
+#if defined(__GNUC__) || defined(__clang__)
+#define PLAYERBOTS_CALLER_ADDRESS() __builtin_return_address(0)
+#else
+#define PLAYERBOTS_CALLER_ADDRESS() nullptr
+#endif
+
 class AiObjectContext;
 class Engine;
 class Player;
