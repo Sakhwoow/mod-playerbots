@@ -28,7 +28,11 @@
 #include "RogueActions.h"
 #include "ShamanActions.h"
 #include "UseMeetingStoneAction.h"
+#include "WarlockActions.h"
 #include "WarriorActions.h"
+
+#include <mutex>
+#include <unordered_map>
 
 // LM
 float IccLmMultiplier::GetValue(Action* action)
@@ -496,21 +500,69 @@ float IccAddsPutricideMultiplier::GetValue(Action* action)
 }
 
 // bpc
+// Area-of-effect actions the bots must not use during the Blood Prince Council: they hit the other princes, the
+// Kinetic Bombs and the Dark Nuclei. #402 (item 6): the Bladestorm, Cleave, Blade Flurry, Divine Storm, Multi-Shot,
+// Chain Lightning, Howling Blast, Blood Boil, Pestilence, Seed of Corruption, Hellfire and Typhoon were missing.
+static bool IccBpcIsBannedAoeAction(Action* action)
+{
+    return dynamic_cast<DpsAoeAction*>(action) || dynamic_cast<CastHurricaneAction*>(action) ||
+           dynamic_cast<CastVolleyAction*>(action) || dynamic_cast<CastBlizzardAction*>(action) ||
+           dynamic_cast<CastStarfallAction*>(action) || dynamic_cast<FanOfKnivesAction*>(action) ||
+           dynamic_cast<CastWhirlwindAction*>(action) || dynamic_cast<CastMindSearAction*>(action) ||
+           dynamic_cast<CastMagmaTotemAction*>(action) || dynamic_cast<CastFlamestrikeAction*>(action) ||
+           dynamic_cast<CastExplosiveTrapAction*>(action) || dynamic_cast<CastExplosiveShotBaseAction*>(action) ||
+           dynamic_cast<CastArmyOfTheDeadAction*>(action) || dynamic_cast<CastDeathAndDecayAction*>(action) ||
+           dynamic_cast<CastConsecrationAction*>(action) || dynamic_cast<CastThunderClapAction*>(action) ||
+           dynamic_cast<CastShockwaveAction*>(action) || dynamic_cast<CastSweepingStrikesAction*>(action) ||
+           dynamic_cast<CastBladestormAction*>(action) || dynamic_cast<CastCleaveAction*>(action) ||
+           dynamic_cast<CastBladeFlurryAction*>(action) || dynamic_cast<CastDivineStormAction*>(action) ||
+           dynamic_cast<CastMultiShotAction*>(action) || dynamic_cast<CastChainLightningAction*>(action) ||
+           dynamic_cast<CastHowlingBlastAction*>(action) || dynamic_cast<CastBloodBoilAction*>(action) ||
+           dynamic_cast<CastPestilenceAction*>(action) || dynamic_cast<CastSeedOfCorruptionAction*>(action) ||
+           dynamic_cast<CastHellfireAction*>(action) || dynamic_cast<CastTyphoonAction*>(action);
+}
+
+// One "[BPC402A]" line per bot at most every 30 s when the AoE ban holds only because Taldaram or Valanar is
+// still in the bot's threat list (Keleseth is not): before #402 item 6 the ban was lifted in that case.
+static void IccBpcAoeHeldDiag(Player* bot, Action* action)
+{
+    static std::mutex mtx;
+    static std::unordered_map<uint64, uint32> lastLog;
+
+    uint32 const now = getMSTime();
+    {
+        std::lock_guard<std::mutex> guard(mtx);
+        if (lastLog.size() > 4000)
+            lastLog.clear();
+
+        uint32& last = lastLog[bot->GetGUID().GetRawValue()];
+        if (last && getMSTimeDiff(last, now) < 30000)
+            return;
+
+        last = now ? now : 1;
+    }
+
+    LOG_INFO("playerbots", "[BPC402A] {} aoe {} held without keleseth in threat list", bot->GetName(),
+             action->getName());
+}
+
 float IccBpcAssistMultiplier::GetValue(Action* action)
 {
     Unit* keleseth = AI_VALUE2(Unit*, "find target", "prince keleseth");
     if (!keleseth)
-        return 1.0f;
+    {
+        // #402 item 6: the AoE ban holds while any prince is present, not only Keleseth. The rest of this
+        // multiplier stays tied to Keleseth as before.
+        if (IccBpcIsBannedAoeAction(action) && IccAnyBloodPrincePresent(botAI))
+        {
+            IccBpcAoeHeldDiag(bot, action);
+            return 0.0f;
+        }
 
-    if (keleseth && (dynamic_cast<DpsAoeAction*>(action) || dynamic_cast<CastHurricaneAction*>(action) ||
-        dynamic_cast<CastVolleyAction*>(action) || dynamic_cast<CastBlizzardAction*>(action) ||
-        dynamic_cast<CastStarfallAction*>(action) || dynamic_cast<FanOfKnivesAction*>(action) ||
-        dynamic_cast<CastWhirlwindAction*>(action) || dynamic_cast<CastMindSearAction*>(action) ||
-        dynamic_cast<CastMagmaTotemAction*>(action) || dynamic_cast<CastFlamestrikeAction*>(action) ||
-        dynamic_cast<CastExplosiveTrapAction*>(action) || dynamic_cast<CastExplosiveShotBaseAction*>(action) ||
-        dynamic_cast<CastArmyOfTheDeadAction*>(action) || dynamic_cast<CastDeathAndDecayAction*>(action) ||
-        dynamic_cast<CastConsecrationAction*>(action) || dynamic_cast<CastThunderClapAction*>(action) ||
-        dynamic_cast<CastShockwaveAction*>(action) || dynamic_cast<CastSweepingStrikesAction*>(action)))
+        return 1.0f;
+    }
+
+    if (IccBpcIsBannedAoeAction(action))
         return 0.0f;
 
     if (PlayerbotAI::IsTank(bot) &&
