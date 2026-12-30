@@ -69,7 +69,11 @@ bool TradeAction::Execute(Event event)
         if (!bot->GetTrader() || item->IsInTrade())
             continue;
 
-        int8 slot = item->CanBeTraded() ? -1 : TRADE_SLOT_NONTRADED;
+        // Персональную вещь, выбитую в группе (флаг BOP_TRADEABLE, в первые 2 часа), ядро разрешает в обмене
+        // тем, кто был в группе (allowedGUIDs): проверяем как TradeHandler, CanBeTraded(false, true) и
+        // IsBindedNotWith(trader). Без trade=true любая персональная вещь уходила в «Не будет обменено».
+        bool canTrade = item->CanBeTraded(false, true) && !item->IsBindedNotWith(bot->GetTrader());
+        int8 slot = canTrade ? -1 : TRADE_SLOT_NONTRADED;
         if (TradeItem(item, slot) && slot != TRADE_SLOT_NONTRADED && ++traded >= uint32(count))
             break;
     }
