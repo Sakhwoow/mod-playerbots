@@ -7,6 +7,7 @@
 #include "GenericSpellActions.h"
 #include "ICCActions.h"
 #include "ICCTriggers.h"
+#include "MoveSpline.h"
 #include "Multiplier.h"
 #include "NearestNpcsValue.h"
 #include "ObjectAccessor.h"
@@ -49,6 +50,8 @@ bool IccBqlGroupPositionAction::HandleTankPosition(Unit* boss, Aura* frenzyAura,
     if (frenzyAura || shadowAura)
         return false;
 
+    bool const bossAirborne = (boss->GetPositionZ() - ICC_BQL_CENTER_POSITION.GetPositionZ()) > 5.0f;
+
     // Main tank positioning
     if (PlayerbotAI::IsMainTank(bot) && botAI->HasAggro(boss))
     {
@@ -59,19 +62,45 @@ bool IccBqlGroupPositionAction::HandleTankPosition(Unit* boss, Aura* frenzyAura,
                    MovementPriority::MOVEMENT_COMBAT);
         }
     }
-
-    // Assist tank positioning
-    if (PlayerbotAI::IsAssistTank(bot) && !botAI->GetAura("Blood Mirror", bot))
+    else if (PlayerbotAI::IsMainTank(bot) && !bossAirborne && boss->GetVictim() && boss->GetVictim() != bot &&
+             !bot->movespline->Finalized() && boss->GetExactDist2d(ICC_BQL_TANK_POSITION) > 10.0f)
     {
-        if (Unit* mainTank = AI_VALUE(Unit*, "main tank"))
+        // #414: the run to the tank spot (up to 5 s, blocks other combat moves) went on after the boss left
+        // the main tank, and the boss walked over the raid. Drop the run so taunt/reach can take the boss back.
+        G3D::Vector3 const end = bot->movespline->FinalDestination();
+        if (ICC_BQL_TANK_POSITION.GetExactDist2d(end.x, end.y) < 3.0f)
         {
-            MoveTo(bot->GetMapId(), mainTank->GetPositionX(), mainTank->GetPositionY(), mainTank->GetPositionZ(),
-                   false, false, false, true, MovementPriority::MOVEMENT_COMBAT);
+            bot->StopMoving();
+            AI_VALUE(LastMovement&, "last movement").clear();
         }
     }
 
-    if (PlayerbotAI::IsAssistTank(bot) && botAI->GetAura("Blood Mirror", bot) && boss && boss->HealthAbovePct(90))
-        return true; // don't do anything to avoid taking bite
+    // Assist tank positioning
+    if (PlayerbotAI::IsAssistTank(bot))
+    {
+        bool const hasMirror = botAI->GetAura("Blood Mirror", bot) != nullptr;
+        bool const holdForBite = hasMirror && boss->HealthAbovePct(90);
+        Unit* mainTank = AI_VALUE(Unit*, "main tank");
+
+        if (mainTank && mainTank != bot && (!hasMirror || holdForBite))
+        {
+            // #414: a bot main tank holding the boss walks it to the tank spot, so go straight there instead of
+            // chasing the main tank's old position (each step waited out the previous move and lagged 3-5 s).
+            bool const toSpot = !bossAirborne && boss->GetVictim() == mainTank && mainTank->ToPlayer() &&
+                                GET_PLAYERBOT_AI(mainTank->ToPlayer());
+            float const x = toSpot ? ICC_BQL_TANK_POSITION.GetPositionX() : mainTank->GetPositionX();
+            float const y = toSpot ? ICC_BQL_TANK_POSITION.GetPositionY() : mainTank->GetPositionY();
+            float const z = toSpot ? ICC_BQL_TANK_POSITION.GetPositionZ() : mainTank->GetPositionZ();
+
+            // Blood Mirror goes to the player nearest the main tank, so the assist tank got it while still
+            // 15-20 yd short and then stood there. Holding still for the bite is only right once beside him.
+            if (!holdForBite || bot->GetExactDist2d(x, y) > 5.0f)
+                MoveTo(bot->GetMapId(), x, y, z, false, false, false, true, MovementPriority::MOVEMENT_COMBAT);
+        }
+
+        if (holdForBite)
+            return true;  // no attacks before the first bite, so the bite does not go to the assist tank
+    }
 
     return false;
 }
