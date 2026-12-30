@@ -15,6 +15,11 @@
 
 bool LootRollAction::Execute(Event /*event*/)
 {
+    // SelfBot: the character is played by a human with a game client, who rolls in the client window himself.
+    // An automatic PASS/GREED here took items away from the player (#405).
+    if (IsSelfBot(bot))
+        return false;
+
     Group* group = bot->GetGroup();
     if (!group)
         return false;
@@ -150,7 +155,7 @@ RollVote LootRollAction::CalculateRollVote(ItemTemplate const* proto, ItemUsage 
     return StoreLootAction::IsLootAllowed(proto->ItemId, GET_PLAYERBOT_AI(bot)) ? needVote : PASS;
 }
 
-bool MasterLootRollAction::isUseful() { return !IsRealPlayer(botAI->GetMaster()); }
+bool MasterLootRollAction::isUseful() { return !IsRealPlayer(botAI->GetMaster()) && !IsSelfBot(bot); }
 
 bool MasterLootRollAction::Execute(Event event)
 {
