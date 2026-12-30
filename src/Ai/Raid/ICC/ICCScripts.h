@@ -124,6 +124,16 @@ namespace IcecrownHelpers
 
         std::map<ObjectGuid, uint32> bpcSpreadLockTimers;
 
+        // Blood Prince Council 25: fixed places of ranged/healer bots while Valanar is empowered (#402)
+        struct BpcRangedSlots
+        {
+            bool built = false;
+            Position anchor;
+            std::vector<Position> slots;
+            std::map<ObjectGuid, uint32> owner;
+        };
+        BpcRangedSlots bpcRangedSlots;
+
         SpreadSlotState fgSlotState;
 
         std::map<ObjectGuid, int32> rfExplosionSlotMemory;

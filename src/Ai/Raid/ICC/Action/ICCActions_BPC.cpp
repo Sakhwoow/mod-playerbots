@@ -14,6 +14,8 @@
 #include "RtiValue.h"
 #include "Vehicle.h"
 
+#include <algorithm>
+
 static float const BPC_FLOOR_Z = 361.18222f;
 
 bool IccBpcKelesethTankAction::Execute(Event /*event*/)
@@ -250,20 +252,306 @@ bool IccBpcEmpoweredVortexAction::Execute(Event /*event*/)
     return MaintainRangedSpacing();
 }
 
+// Empowered Shock Vortex (72039, heroic 73037-73039) hits every player within 30 yards of Valanar and makes each of
+// them cast 72038 (25 heroic 72817): 5000-8000 Nature damage and a knockback to every ally within 12 yards of that
+// player, the caster itself excluded. A pack of six melee at the boss therefore takes five hits each and is thrown
+// around. Ranged and healers keep 12 yards from each other while Valanar is empowered; melee leave the boss only for
+// the 4-4.5 second cast, each to its own place on a ring around Valanar, and come back after it (#402).
+namespace
+{
+float const BPC_SPREAD_DIST = 12.0f;
+float const BPC_ROOM_RADIUS = 33.0f;
+float const BPC_VORTEX_AVOID_DIST = 12.5f;
+// 25: ranged dps stand 24 yards from Valanar (in range of every class, 11 yards off the melee ring), healers 36 (out
+// of the 30-yard vortex, 12 yards off the dps ring, the tank at Valanar within healing range)
+float const BPC_DPS_RING = 24.0f;
+float const BPC_HEAL_RING = 36.0f;
+float const BPC_MELEE_RING = 13.0f;
+float const BPC_SLOT_SPACING = 12.5f;
+float const BPC_SLOT_TOLERANCE = 2.5f;
+float const BPC_SLOT_REBUILD_DIST = 10.0f;
+// the hall is wider than BPC_ROOM_RADIUS (its doors are 58-63 yards from the center); places beyond this are not tried
+float const BPC_SLOT_MAX_FROM_CENTER = 55.0f;
+
+bool BpcIsRangedRole(Player* member)
+{
+    return !PlayerbotAI::IsTank(member) && (PlayerbotAI::IsRanged(member) || PlayerbotAI::IsHeal(member));
+}
+
+bool BpcIsMeleeRole(Player* member)
+{
+    return !PlayerbotAI::IsTank(member) && !PlayerbotAI::IsRanged(member) && !PlayerbotAI::IsHeal(member);
+}
+
+bool BpcIsLivingMember(Player* bot, Player* member)
+{
+    return member && member->IsAlive() && member->IsInWorld() && member->GetMapId() == bot->GetMapId() &&
+           member->GetInstanceId() == bot->GetInstanceId();
+}
+
+// k-th place of a fan around baseAngle: 0, +1, -1, +2, -2 ... steps, so the first places face the room center
+float BpcFanAngle(float baseAngle, uint32 k, float step)
+{
+    int32 const idx = (k % 2) ? static_cast<int32>((k + 1) / 2) : -static_cast<int32>(k / 2);
+    return baseAngle + static_cast<float>(idx) * step;
+}
+
+float BpcAngleToCenter(Unit* from)
+{
+    return std::atan2(ICC_BPC_CENTER_POSITION.GetPositionY() - from->GetPositionY(),
+                      ICC_BPC_CENTER_POSITION.GetPositionX() - from->GetPositionX());
+}
+
+// a place on the hall floor that Valanar sees (casters need line of sight to him, walls and the dais edge fail it)
+bool BpcCheckPlace(Unit* valanar, float x, float y, Position& out)
+{
+    if (ICC_BPC_CENTER_POSITION.GetExactDist2d(x, y) > BPC_SLOT_MAX_FROM_CENTER)
+        return false;
+
+    float const vz = valanar->GetPositionZ();
+    float const h = valanar->GetMap()->GetHeight(valanar->GetPhaseMask(), x, y, vz + 5.0f, true, 15.0f);
+    if (h <= INVALID_HEIGHT + 1.0f || std::abs(h - vz) > 5.0f)
+        return false;
+
+    if (!valanar->IsWithinLOS(x, y, h))
+        return false;
+
+    out.Relocate(x, y, h);
+    return true;
+}
+
+// usable places of a ring around Valanar, spaced at least BPC_SLOT_SPACING; when the hall cuts the ring and fewer
+// than `demand` places remain, more places are put on it (closer than 12 yards, but still fixed)
+std::vector<Position> BpcRingPlaces(Unit* valanar, float radius, size_t demand)
+{
+    std::vector<Position> best;
+    if (!demand)
+        return best;
+
+    float const baseAngle = BpcAngleToCenter(valanar);
+    uint32 const minCount =
+        std::max<uint32>(1, static_cast<uint32>(2.0f * static_cast<float>(M_PI) * radius / BPC_SLOT_SPACING));
+    for (uint32 n = minCount; n <= minCount * 2; ++n)
+    {
+        std::vector<Position> places;
+        float const step = 2.0f * static_cast<float>(M_PI) / static_cast<float>(n);
+        for (uint32 k = 0; k < n; ++k)
+        {
+            float const a = BpcFanAngle(baseAngle, k, step);
+            Position p;
+            if (BpcCheckPlace(valanar, valanar->GetPositionX() + radius * std::cos(a),
+                              valanar->GetPositionY() + radius * std::sin(a), p))
+                places.push_back(p);
+        }
+
+        if (places.size() > best.size())
+            best.swap(places);
+        if (best.size() >= demand)
+            break;
+    }
+
+    return best;
+}
+
+// Builds the places of all ranged/healer bots of the group at once, ordered by GUID: healers on the outer ring, dps
+// (and healers left without an outer place) on the inner one. Rebuilt only when Valanar is somewhere else.
+void BpcBuildRangedSlots(Player* bot, Group* group, Unit* valanar,
+                         IcecrownHelpers::IccInstanceState::BpcRangedSlots& st)
+{
+    std::vector<Player*> heals;
+    std::vector<Player*> dps;
+    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* member = itr->GetSource();
+        if (!BpcIsLivingMember(bot, member) || !GET_PLAYERBOT_AI(member) || !BpcIsRangedRole(member))
+            continue;
+        if (PlayerbotAI::IsHeal(member))
+            heals.push_back(member);
+        else
+            dps.push_back(member);
+    }
+
+    auto byGuid = [](Player* a, Player* b) { return a->GetGUID() < b->GetGUID(); };
+    std::sort(heals.begin(), heals.end(), byGuid);
+    std::sort(dps.begin(), dps.end(), byGuid);
+
+    st.built = true;
+    st.anchor.Relocate(valanar->GetPositionX(), valanar->GetPositionY(), valanar->GetPositionZ());
+    st.slots.clear();
+    st.owner.clear();
+
+    std::vector<Position> const healPlaces = BpcRingPlaces(valanar, BPC_HEAL_RING, heals.size());
+    std::vector<Player*> inner = dps;
+    for (size_t i = 0; i < heals.size(); ++i)
+    {
+        if (i < healPlaces.size())
+        {
+            st.owner[heals[i]->GetGUID()] = static_cast<uint32>(st.slots.size());
+            st.slots.push_back(healPlaces[i]);
+        }
+        else
+            inner.push_back(heals[i]);
+    }
+
+    std::vector<Position> const dpsPlaces = BpcRingPlaces(valanar, BPC_DPS_RING, inner.size());
+    for (size_t i = 0; i < dpsPlaces.size(); ++i)
+    {
+        if (i < inner.size())
+            st.owner[inner[i]->GetGUID()] = static_cast<uint32>(st.slots.size());
+        st.slots.push_back(dpsPlaces[i]);
+    }
+
+    LOG_INFO("playerbots", "[BPC402] places built: heal {}/{} dps {}/{} valanar {:.0f} from center", healPlaces.size(),
+             heals.size(), dpsPlaces.size(), inner.size(), valanar->GetExactDist2d(ICC_BPC_CENTER_POSITION));
+}
+
+// this bot's fixed place in 25, nullptr when it has none (more bots than places)
+Position const* BpcRangedSlot(Player* bot, Group* group, Unit* valanar)
+{
+    auto& st = IcecrownHelpers::IccState(bot->GetInstanceId()).bpcRangedSlots;
+    if (!st.built || st.anchor.GetExactDist2d(valanar) > BPC_SLOT_REBUILD_DIST)
+        BpcBuildRangedSlots(bot, group, valanar, st);
+
+    auto it = st.owner.find(bot->GetGUID());
+    if (it != st.owner.end() && it->second < st.slots.size())
+        return &st.slots[it->second];
+
+    // a bot that joined or came back later takes the first place nobody alive holds; the others keep theirs
+    std::vector<bool> taken(st.slots.size(), false);
+    for (auto const& own : st.owner)
+    {
+        Player* holder = ObjectAccessor::FindPlayer(own.first);
+        if (own.second < taken.size() && BpcIsLivingMember(bot, holder))
+            taken[own.second] = true;
+    }
+    for (uint32 i = 0; i < taken.size(); ++i)
+    {
+        if (!taken[i])
+        {
+            st.owner[bot->GetGUID()] = i;
+            return &st.slots[i];
+        }
+    }
+
+    return nullptr;
+}
+
+// A step away from ranged/healer members closer than triggerDist (sum of pushes, up to restoring BPC_SPREAD_DIST),
+// never out of the room. Melee and tanks fight at the princes and are not counted (#402).
+bool BpcStepOffRangedPeers(Player* bot, Group* group, float triggerDist, float maxStep, float& nearestOut,
+                           float& moveX, float& moveY)
+{
+    float pushX = 0.0f;
+    float pushY = 0.0f;
+    float nearestDist = triggerDist;
+    uint32 crowd = 0;
+    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* member = itr->GetSource();
+        if (member == bot || !BpcIsLivingMember(bot, member) || !BpcIsRangedRole(member))
+            continue;
+
+        float const dist = bot->GetExactDist2d(member);
+        if (dist >= triggerDist)
+            continue;
+
+        ++crowd;
+        nearestDist = std::min(nearestDist, dist);
+
+        float mx = bot->GetPositionX() - member->GetPositionX();
+        float my = bot->GetPositionY() - member->GetPositionY();
+        float const mlen = std::sqrt(mx * mx + my * my);
+        if (mlen < 0.001f)
+        {
+            // same spot: a fixed direction per bot, so that two bots on one spot part ways
+            float const a =
+                static_cast<float>(bot->GetGUID().GetCounter() % 360) * static_cast<float>(M_PI) / 180.0f;
+            mx = std::cos(a);
+            my = std::sin(a);
+        }
+        else
+        {
+            mx /= mlen;
+            my /= mlen;
+        }
+        float const weight = BPC_SPREAD_DIST - dist;
+        pushX += mx * weight;
+        pushY += my * weight;
+    }
+
+    if (!crowd)
+        return false;
+
+    float const plen = std::sqrt(pushX * pushX + pushY * pushY);
+    if (plen < 0.001f)
+        return false;
+
+    float const step = std::min(maxStep, BPC_SPREAD_DIST - nearestDist + 1.0f);
+    moveX = bot->GetPositionX() + pushX / plen * step;
+    moveY = bot->GetPositionY() + pushY / plen * step;
+
+    float const cx = ICC_BPC_CENTER_POSITION.GetPositionX();
+    float const cy = ICC_BPC_CENTER_POSITION.GetPositionY();
+    float const ddx = moveX - cx;
+    float const ddy = moveY - cy;
+    float const dFromCenter = std::sqrt(ddx * ddx + ddy * ddy);
+    if (dFromCenter > BPC_ROOM_RADIUS)
+    {
+        moveX = cx + ddx * (BPC_ROOM_RADIUS / dFromCenter);
+        moveY = cy + ddy * (BPC_ROOM_RADIUS / dFromCenter);
+    }
+
+    nearestOut = nearestDist;
+    return bot->GetExactDist2d(moveX, moveY) >= 1.0f;
+}
+
+// the melee bot's place on the ring around Valanar for the vortex cast
+bool BpcMeleeVortexPlace(Player* bot, Group* group, Unit* valanar, Position& out, uint32& index, uint32& count)
+{
+    std::vector<Player*> melee;
+    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* member = itr->GetSource();
+        if (BpcIsLivingMember(bot, member) && GET_PLAYERBOT_AI(member) && BpcIsMeleeRole(member))
+            melee.push_back(member);
+    }
+
+    std::sort(melee.begin(), melee.end(), [](Player* a, Player* b) { return a->GetGUID() < b->GetGUID(); });
+    auto it = std::find(melee.begin(), melee.end(), bot);
+    if (it == melee.end())
+        return false;
+
+    index = static_cast<uint32>(it - melee.begin());
+    count = static_cast<uint32>(melee.size());
+    // places 12.5 yards apart where the ring allows it, otherwise evenly over the whole ring
+    float const maxStep = 2.0f * std::asin(BPC_SLOT_SPACING / (2.0f * BPC_MELEE_RING));
+    float const step = std::min(maxStep, 2.0f * static_cast<float>(M_PI) / static_cast<float>(count));
+    float const a = BpcFanAngle(BpcAngleToCenter(valanar), index, step);
+    float const x = valanar->GetPositionX() + BPC_MELEE_RING * std::cos(a);
+    float const y = valanar->GetPositionY() + BPC_MELEE_RING * std::sin(a);
+
+    // the height and line of sight are checked only when the bot is not there yet
+    if (bot->GetExactDist2d(x, y) <= BPC_SLOT_TOLERANCE)
+    {
+        out.Relocate(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        return true;
+    }
+
+    return BpcCheckPlace(valanar, x, y, out);
+}
+}  // namespace
+
 bool IccBpcEmpoweredVortexAction::MaintainRangedSpacing()
 {
-    // Ranged and healers only keep apart from each other while Valanar is empowered. They used to be put on
-    // a full 25-yard ring around Valanar: tanked at ICC_BPC_MT_POSITION, more than half of that ring lies
-    // outside the room, the slots were recomputed every tick (3-yard tolerance) and moved at
-    // MOVEMENT_NORMAL, so any combat move interrupted them and they walked back next tick - constant
-    // shuffling, a Shadow Prison stack per step on heroic. Now a bot steps away only from a member closer
-    // than SPREAD_DIST and otherwise stands still.
-    static float const SPREAD_DIST = 12.0f;
+    // Ranged and healers keep apart from each other while Valanar is empowered. Until #402 a bot stepped 3 yards
+    // away from ANY member closer than 12 yards, melee and tanks at the boss included, back into the 33-yard room
+    // circle every tick: in 25 the raid does not fit that way and never stopped moving. Now melee and tanks are not
+    // counted; in 25 every ranged/healer bot has a fixed place (BpcRangedSlot); in 10 a bot steps off only when a
+    // ranged/healer member comes closer than 10 yards (12 during the cast), so bots no longer dance at 11-12.
     static float const MOVE_INCREMENT = 3.0f;
-    static float const ROOM_RADIUS = 33.0f;
+    static float const IDLE_TRIGGER_DIST = 10.0f;
 
-    bool const isRanged = PlayerbotAI::IsRanged(bot) || PlayerbotAI::IsHeal(bot);
-    if (!isRanged)
+    if (!BpcIsRangedRole(bot))
         return false;
 
     Unit* valanar = AI_VALUE2(Unit*, "find target", "prince valanar");
@@ -275,14 +563,13 @@ bool IccBpcEmpoweredVortexAction::MaintainRangedSpacing()
         return false;
 
     // Emergency: if bot is currently inside a vortex danger zone, flee directly away
-    static float const VORTEX_AVOID_DIST = 12.5f;
     std::list<Creature*> vortexList;
     bot->GetCreatureListWithEntryInGrid(vortexList, NPC_SHOCK_VORTEX, 100.0f);
     for (Creature* vortex : vortexList)
     {
         if (!vortex || !vortex->IsAlive())
             continue;
-        if (bot->GetExactDist2d(vortex) < VORTEX_AVOID_DIST)
+        if (bot->GetExactDist2d(vortex) < BPC_VORTEX_AVOID_DIST)
         {
             float dx = bot->GetPositionX() - vortex->GetPositionX();
             float dy = bot->GetPositionY() - vortex->GetPositionY();
@@ -297,62 +584,32 @@ bool IccBpcEmpoweredVortexAction::MaintainRangedSpacing()
         }
     }
 
-    Player* nearest = nullptr;
-    float nearestDist = SPREAD_DIST;
-    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    if (bot->GetMap()->Is25ManRaid())
     {
-        Player* member = itr->GetSource();
-        if (!member || member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
-            continue;
-
-        float const dist = bot->GetExactDist2d(member);
-        if (dist < nearestDist)
+        if (Position const* slot = BpcRangedSlot(bot, group, valanar))
         {
-            nearestDist = dist;
-            nearest = member;
+            float const dist = bot->GetExactDist2d(slot);
+            if (dist <= BPC_SLOT_TOLERANCE)
+                return false;
+
+            auto& logTimers = IcecrownHelpers::IccState(bot->GetInstanceId()).bpcSpreadLockTimers;
+            uint32 const now = getMSTime();
+            auto lt = logTimers.find(bot->GetGUID());
+            if (lt == logTimers.end() || getMSTimeDiff(lt->second, now) >= 3000)
+            {
+                logTimers[bot->GetGUID()] = now;
+                LOG_INFO("playerbots", "[BPC402] {} goes to place, {:.1f} away, {:.0f} from valanar", bot->GetName(),
+                         dist, slot->GetExactDist2d(valanar));
+            }
+            return MoveTo(bot->GetMapId(), slot->GetPositionX(), slot->GetPositionY(), slot->GetPositionZ(), false,
+                          false, false, true, MovementPriority::MOVEMENT_COMBAT);
         }
     }
 
-    if (!nearest)
-        return false;
-
-    float dx = bot->GetPositionX() - nearest->GetPositionX();
-    float dy = bot->GetPositionY() - nearest->GetPositionY();
-    float const len = std::sqrt(dx * dx + dy * dy);
-    if (len < 0.001f)
-    {
-        // same spot: step away from Valanar instead
-        dx = bot->GetPositionX() - valanar->GetPositionX();
-        dy = bot->GetPositionY() - valanar->GetPositionY();
-        float const vlen = std::sqrt(dx * dx + dy * dy);
-        if (vlen < 0.001f)
-            return false;
-        dx /= vlen;
-        dy /= vlen;
-    }
-    else
-    {
-        dx /= len;
-        dy /= len;
-    }
-
-    float const step = std::min(MOVE_INCREMENT, SPREAD_DIST - nearestDist + 1.0f);
-    float moveX = bot->GetPositionX() + dx * step;
-    float moveY = bot->GetPositionY() + dy * step;
-
-    // never out of the room
-    float const cx = ICC_BPC_CENTER_POSITION.GetPositionX();
-    float const cy = ICC_BPC_CENTER_POSITION.GetPositionY();
-    float const ddx = moveX - cx;
-    float const ddy = moveY - cy;
-    float const dFromCenter = std::sqrt(ddx * ddx + ddy * ddy);
-    if (dFromCenter > ROOM_RADIUS)
-    {
-        moveX = cx + ddx * (ROOM_RADIUS / dFromCenter);
-        moveY = cy + ddy * (ROOM_RADIUS / dFromCenter);
-    }
-
-    if (bot->GetExactDist2d(moveX, moveY) < 1.0f)
+    float nearestDist = 0.0f;
+    float moveX = 0.0f;
+    float moveY = 0.0f;
+    if (!BpcStepOffRangedPeers(bot, group, IDLE_TRIGGER_DIST, MOVE_INCREMENT, nearestDist, moveX, moveY))
         return false;
 
     float const moveZ = bot->GetPositionZ();
@@ -364,12 +621,10 @@ bool IccBpcEmpoweredVortexAction::MaintainRangedSpacing()
 
 bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
 {
-    // bpcSpreadLockTimers is now only a per-bot throttle of the [BPC348B] log line
+    // bpcSpreadLockTimers is only a per-bot throttle of the [BPC402] log line
     auto& logTimers = IcecrownHelpers::IccState(bot->GetInstanceId()).bpcSpreadLockTimers;
     static uint32 const LOG_THROTTLE_MS = 3000;
     static float const MOVE_INCREMENT = 4.0f;
-    static float const SPREAD_DIST = 12.0f;
-    static float const ROOM_RADIUS = 33.0f;
 
     if (PlayerbotAI::IsTank(bot))
         return false;
@@ -392,13 +647,10 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
         if (logTimers.find(bot->GetGUID()) != logTimers.end())
             return;
         logTimers[bot->GetGUID()] = now;
-        LOG_INFO("playerbots", "[BPC348B] {} {} {:.1f}", bot->GetName(), what, value);
+        LOG_INFO("playerbots", "[BPC402] {} {} {:.1f}", bot->GetName(), what, value);
     };
 
-    // The Empowered Shock Vortex lands on a player and hits every ally within ~12 yards of it. A bot that is
-    // already inside a vortex zone leaves it (the zone is a little wider than the damage, 12.5 vs 12, so a
-    // raid standing exactly 12 yards apart is not sent running by the neighbours' vortices - it used to be 13).
-    static float const VORTEX_AVOID_DIST = 12.5f;
+    // A bot already inside a vortex zone leaves it (the zone is a little wider than the damage, 12.5 vs 12).
     std::list<Creature*> vortexList;
     bot->GetCreatureListWithEntryInGrid(vortexList, NPC_SHOCK_VORTEX, 100.0f);
 
@@ -407,7 +659,7 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
         if (!vortex || !vortex->IsAlive())
             continue;
         float const vortexDist = bot->GetExactDist2d(vortex);
-        if (vortexDist < VORTEX_AVOID_DIST)
+        if (vortexDist < BPC_VORTEX_AVOID_DIST)
         {
             float dx = bot->GetPositionX() - vortex->GetPositionX();
             float dy = bot->GetPositionY() - vortex->GetPositionY();
@@ -427,80 +679,55 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
     if (!group)
         return false;
 
-    // The old code gave every non-tank bot a slot over the whole room and sent it there whatever its place was,
-    // so a raid already standing 12 yards apart (or ordered to stay) still ran across the room when the cast
-    // began (#348, second report). Now a bot moves only when somebody is closer than SPREAD_DIST, and only a
-    // step away from the ones that crowd it; a bot with space around it stands still and keeps fighting.
-    float pushX = 0.0f;
-    float pushY = 0.0f;
-    float nearestDist = SPREAD_DIST;
-    uint32 crowd = 0;
-    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    // Melee: its own place on a ring around Valanar for the cast, then the attack brings it back. It used to step
+    // off every member closer than 12 yards, ranged and tanks too, wherever that led (#402).
+    if (!BpcIsRangedRole(bot))
     {
-        Player* member = itr->GetSource();
-        if (!member || member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
-            continue;
+        Position place;
+        uint32 index = 0;
+        uint32 count = 0;
+        if (!BpcMeleeVortexPlace(bot, group, valanar, place, index, count))
+            return false;
 
-        float const dist = bot->GetExactDist2d(member);
-        if (dist >= SPREAD_DIST)
-            continue;
+        float const dist = bot->GetExactDist2d(place);
+        if (dist <= BPC_SLOT_TOLERANCE)
+            return false;
 
-        ++crowd;
-        if (dist < nearestDist)
-            nearestDist = dist;
-
-        float mx = bot->GetPositionX() - member->GetPositionX();
-        float my = bot->GetPositionY() - member->GetPositionY();
-        float const mlen = std::sqrt(mx * mx + my * my);
-        if (mlen < 0.001f)
-        {
-            // same spot: a fixed direction per bot, so that two bots on one spot part ways
-            float const a = static_cast<float>(bot->GetGUID().GetCounter() % 360) * static_cast<float>(M_PI) / 180.0f;
-            mx = std::cos(a);
-            my = std::sin(a);
-        }
-        else
-        {
-            mx /= mlen;
-            my /= mlen;
-        }
-        float const weight = SPREAD_DIST - dist;
-        pushX += mx * weight;
-        pushY += my * weight;
+        logOnce("melee to ring place, away", dist);
+        MoveTo(bot->GetMapId(), place.GetPositionX(), place.GetPositionY(), place.GetPositionZ(), false, false, false,
+               true, MovementPriority::MOVEMENT_COMBAT);
+        return true;
     }
 
-    if (crowd == 0)
-        return false;
-
-    float const plen = std::sqrt(pushX * pushX + pushY * pushY);
-    if (plen < 0.001f)
-        return false;
-    pushX /= plen;
-    pushY /= plen;
-
-    float const step = std::min(MOVE_INCREMENT, SPREAD_DIST - nearestDist + 1.0f);
-    float moveX = bot->GetPositionX() + pushX * step;
-    float moveY = bot->GetPositionY() + pushY * step;
-
-    // never out of the room
-    float const cx = ICC_BPC_CENTER_POSITION.GetPositionX();
-    float const cy = ICC_BPC_CENTER_POSITION.GetPositionY();
-    float const ddx = moveX - cx;
-    float const ddy = moveY - cy;
-    float const dFromCenter = std::sqrt(ddx * ddx + ddy * ddy);
-    if (dFromCenter > ROOM_RADIUS)
+    // Ranged and healers in 25 hold (or reach) their fixed place: they took it when Valanar became empowered, so
+    // nobody runs across the hall when the cast begins (#348, second report).
+    if (bot->GetMap()->Is25ManRaid())
     {
-        moveX = cx + ddx * (ROOM_RADIUS / dFromCenter);
-        moveY = cy + ddy * (ROOM_RADIUS / dFromCenter);
+        if (Position const* slot = BpcRangedSlot(bot, group, valanar))
+        {
+            float const dist = bot->GetExactDist2d(slot);
+            if (dist <= BPC_SLOT_TOLERANCE)
+                return false;
+
+            logOnce("goes to place in cast, away", dist);
+            MoveTo(bot->GetMapId(), slot->GetPositionX(), slot->GetPositionY(), slot->GetPositionZ(), false, false,
+                   false, true, MovementPriority::MOVEMENT_COMBAT);
+            return true;
+        }
     }
 
-    if (bot->GetExactDist2d(moveX, moveY) < 1.0f)
+    // 10 (and a 25 bot without a place): stand still unless a ranged/healer member is closer than 12 yards, then a
+    // step away from the ones that crowd it (#348 second report: no running across the hall).
+    float nearestDist = 0.0f;
+    float moveX = 0.0f;
+    float moveY = 0.0f;
+    if (!BpcStepOffRangedPeers(bot, group, BPC_SPREAD_DIST, MOVE_INCREMENT, nearestDist, moveX, moveY))
         return false;
 
     float const moveZ = bot->GetPositionZ();
     if (bot->IsWithinLOS(moveX, moveY, moveZ))
     {
-        logOnce("steps off crowd, nearest", nearestDist);
+        logOnce("steps off ranged, nearest", nearestDist);
         MoveTo(bot->GetMapId(), moveX, moveY, moveZ, false, false, false, true, MovementPriority::MOVEMENT_COMBAT);
     }
 
