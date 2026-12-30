@@ -128,11 +128,21 @@ namespace IcecrownHelpers
         struct BpcRangedSlots
         {
             bool built = false;
+            uint32 lastUse = 0;
             Position anchor;
             std::vector<Position> slots;
             std::map<ObjectGuid, uint32> owner;
         };
         BpcRangedSlots bpcRangedSlots;
+
+        // Blood Prince Council: places of melee bots on the ring around Valanar for one vortex cast (#402)
+        struct BpcMeleeCastPlaces
+        {
+            uint32 builtAt = 0;
+            Position anchor;
+            std::map<ObjectGuid, Position> place;
+        };
+        BpcMeleeCastPlaces bpcMeleeCast;
 
         SpreadSlotState fgSlotState;
 

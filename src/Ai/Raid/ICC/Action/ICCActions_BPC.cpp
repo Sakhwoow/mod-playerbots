@@ -15,6 +15,7 @@
 #include "Vehicle.h"
 
 #include <algorithm>
+#include <limits>
 
 static float const BPC_FLOOR_Z = 361.18222f;
 
@@ -254,22 +255,38 @@ bool IccBpcEmpoweredVortexAction::Execute(Event /*event*/)
 
 // Empowered Shock Vortex (72039, heroic 73037-73039) hits every player within 30 yards of Valanar and makes each of
 // them cast 72038 (25 heroic 72817): 5000-8000 Nature damage and a knockback to every ally within 12 yards of that
-// player, the caster itself excluded. A pack of six melee at the boss therefore takes five hits each and is thrown
-// around. Ranged and healers keep 12 yards from each other while Valanar is empowered; melee leave the boss only for
-// the 4-4.5 second cast, each to its own place on a ring around Valanar, and come back after it (#402).
+// player, the caster itself excluded. Both radii are exact 3D distances (the core adds no combat reach between a
+// creature and a player or between two players). A pack of six melee at the boss therefore takes five hits each and
+// is thrown around. Only who stands within 30 yards of Valanar during the cast matters, so (#402):
+// - 25: ranged dps hold fixed places 26 yards from Valanar and step out to 36 for the cast, healers hold 36; none
+//   of them is hit, so none of them throws anyone.
+// - melee (10 and 25) go for the cast to their own places on a ring of 20 yards around Valanar, 15 yards apart
+//   (8 places), none closer than 15 yards to a tank (or, in 10, a ranged member) near the vortex, and come back.
+// - 15 = 12 yards of 72038 + 1.5 + 1.5 arrival tolerance of both; 36 - 20 = 16 keeps melee off the ranged.
+//   The layout was checked by a model of this code over 15200 raids (docs/keeper-server-reports/402-*.md).
 namespace
 {
 float const BPC_SPREAD_DIST = 12.0f;
 float const BPC_ROOM_RADIUS = 33.0f;
 float const BPC_VORTEX_AVOID_DIST = 12.5f;
-// 25: ranged dps stand 24 yards from Valanar (in range of every class, 11 yards off the melee ring), healers 36 (out
-// of the 30-yard vortex, 12 yards off the dps ring, the tank at Valanar within healing range)
-float const BPC_DPS_RING = 24.0f;
+// 25, between casts: ranged dps 26 yards from Valanar (24.75 by bot distance, inside SpellDistance 28.5, so the
+// class AI does not walk them in), healers 36 (tank at Valanar within HealDistance 38.5)
+float const BPC_DPS_RING = 26.0f;
 float const BPC_HEAL_RING = 36.0f;
-float const BPC_MELEE_RING = 13.0f;
 float const BPC_SLOT_SPACING = 12.5f;
 float const BPC_SLOT_TOLERANCE = 2.5f;
 float const BPC_SLOT_REBUILD_DIST = 10.0f;
+// slots unused this long (a wipe, a new pull) are built again
+uint32 const BPC_SLOT_FORGET_MS = 150000;
+// the vortex cast
+float const BPC_VORTEX_RADIUS = 30.0f;
+float const BPC_CAST_TOLERANCE = 1.5f;
+float const BPC_CAST_OUT_RING = 36.0f;
+float const BPC_MELEE_RING = 20.0f;
+float const BPC_MELEE_SPACING = 15.0f;
+float const BPC_HIT_CLEARANCE = 15.0f;
+float const BPC_MELEE_HAZARD_RADIUS = BPC_VORTEX_RADIUS + BPC_CAST_TOLERANCE + 2.0f;
+uint32 const BPC_MELEE_CAST_MS = 6000;
 // the hall is wider than BPC_ROOM_RADIUS (its doors are 58-63 yards from the center); places beyond this are not tried
 float const BPC_SLOT_MAX_FROM_CENTER = 55.0f;
 
@@ -409,8 +426,11 @@ void BpcBuildRangedSlots(Player* bot, Group* group, Unit* valanar,
 Position const* BpcRangedSlot(Player* bot, Group* group, Unit* valanar)
 {
     auto& st = IcecrownHelpers::IccState(bot->GetInstanceId()).bpcRangedSlots;
-    if (!st.built || st.anchor.GetExactDist2d(valanar) > BPC_SLOT_REBUILD_DIST)
+    uint32 const now = getMSTime();
+    if (!st.built || st.anchor.GetExactDist2d(valanar) > BPC_SLOT_REBUILD_DIST ||
+        getMSTimeDiff(st.lastUse, now) > BPC_SLOT_FORGET_MS)
         BpcBuildRangedSlots(bot, group, valanar, st);
+    st.lastUse = now;
 
     auto it = st.owner.find(bot->GetGUID());
     if (it != st.owner.end() && it->second < st.slots.size())
@@ -505,8 +525,59 @@ bool BpcStepOffRangedPeers(Player* bot, Group* group, float triggerDist, float m
     return bot->GetExactDist2d(moveX, moveY) >= 1.0f;
 }
 
-// the melee bot's place on the ring around Valanar for the vortex cast
-bool BpcMeleeVortexPlace(Player* bot, Group* group, Unit* valanar, Position& out, uint32& index, uint32& count)
+// Members within `radius` of Valanar that a cast place must keep BPC_HIT_CLEARANCE from: tanks (they stay at the
+// princes) and, in 10, ranged and healers (they stand still during the cast, #348). In 25 the ranged step out.
+// Melee places use the vortex radius plus the ring reach (a tank 32 yards out is not hit, but a melee next to him
+// would throw him), the cast-out points of the ranged only the vortex radius (only who is hit throws anyone).
+std::vector<Position> BpcCastHazards(Player* bot, Group* group, Unit* valanar, bool withRanged, float radius)
+{
+    std::vector<Position> hazards;
+    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* member = itr->GetSource();
+        if (!BpcIsLivingMember(bot, member) || BpcIsMeleeRole(member))
+            continue;
+        if (!PlayerbotAI::IsTank(member) && !withRanged)
+            continue;
+        if (member->GetExactDist(valanar) > radius)
+            continue;
+        hazards.push_back(Position(member->GetPositionX(), member->GetPositionY(), member->GetPositionZ()));
+    }
+    return hazards;
+}
+
+bool BpcClearOf(std::vector<Position> const& hazards, Position const& p, float clearance)
+{
+    for (Position const& h : hazards)
+        if (h.GetExactDist2d(p) < clearance)
+            return false;
+    return true;
+}
+
+// places on the melee ring: `count` evenly spread places fanned from the room-center side, turned by `offset`
+std::vector<Position> BpcMeleeRingTry(Unit* valanar, std::vector<Position> const& hazards, uint32 count, float offset,
+                                      float clearance)
+{
+    std::vector<Position> places;
+    float const step = 2.0f * static_cast<float>(M_PI) / static_cast<float>(count);
+    float const base = BpcAngleToCenter(valanar) + offset;
+    for (uint32 k = 0; k < count; ++k)
+    {
+        float const a = BpcFanAngle(base, k, step);
+        Position p;
+        if (BpcCheckPlace(valanar, valanar->GetPositionX() + BPC_MELEE_RING * std::cos(a),
+                          valanar->GetPositionY() + BPC_MELEE_RING * std::sin(a), p) &&
+            BpcClearOf(hazards, p, clearance))
+            places.push_back(p);
+    }
+    return places;
+}
+
+// Places of all melee bots for one cast, each bot to the nearest free one (short runs, nobody crosses the boss).
+// First 15 yards apart (8 places on the ring); when tanks or the hall leave fewer places than melee bots, the ring is
+// turned, then 9 or 10 places are tried (closer than 15, logged as crowded). Bots left without a place stay.
+void BpcBuildMeleeCast(Player* bot, Group* group, Unit* valanar,
+                       IcecrownHelpers::IccInstanceState::BpcMeleeCastPlaces& st)
 {
     std::vector<Player*> melee;
     for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
@@ -516,28 +587,158 @@ bool BpcMeleeVortexPlace(Player* bot, Group* group, Unit* valanar, Position& out
             melee.push_back(member);
     }
 
-    std::sort(melee.begin(), melee.end(), [](Player* a, Player* b) { return a->GetGUID() < b->GetGUID(); });
-    auto it = std::find(melee.begin(), melee.end(), bot);
-    if (it == melee.end())
-        return false;
+    st.builtAt = getMSTime();
+    st.anchor.Relocate(valanar->GetPositionX(), valanar->GetPositionY(), valanar->GetPositionZ());
+    st.place.clear();
+    if (melee.empty())
+        return;
 
-    index = static_cast<uint32>(it - melee.begin());
-    count = static_cast<uint32>(melee.size());
-    // places 12.5 yards apart where the ring allows it, otherwise evenly over the whole ring
-    float const maxStep = 2.0f * std::asin(BPC_SLOT_SPACING / (2.0f * BPC_MELEE_RING));
-    float const step = std::min(maxStep, 2.0f * static_cast<float>(M_PI) / static_cast<float>(count));
-    float const a = BpcFanAngle(BpcAngleToCenter(valanar), index, step);
-    float const x = valanar->GetPositionX() + BPC_MELEE_RING * std::cos(a);
-    float const y = valanar->GetPositionY() + BPC_MELEE_RING * std::sin(a);
+    std::vector<Position> const hazards =
+        BpcCastHazards(bot, group, valanar, !bot->GetMap()->Is25ManRaid(), BPC_MELEE_HAZARD_RADIUS);
 
-    // the height and line of sight are checked only when the bot is not there yet
-    if (bot->GetExactDist2d(x, y) <= BPC_SLOT_TOLERANCE)
+    uint32 const wide = static_cast<uint32>(
+        2.0f * static_cast<float>(M_PI) / (2.0f * std::asin(BPC_MELEE_SPACING / (2.0f * BPC_MELEE_RING))) + 0.001f);
+    float const wideStep = 2.0f * static_cast<float>(M_PI) / static_cast<float>(wide);
+    std::vector<Position> places;
+    for (float const turn : {0.0f, 0.5f, 0.25f, 0.75f})
     {
-        out.Relocate(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-        return true;
+        std::vector<Position> tried = BpcMeleeRingTry(valanar, hazards, wide, turn * wideStep, BPC_HIT_CLEARANCE);
+        if (tried.size() > places.size())
+            places.swap(tried);
+        if (places.size() >= melee.size())
+            break;
     }
 
-    return BpcCheckPlace(valanar, x, y, out);
+    // more places, 12.4-13.7 yards apart (9 or 10 on the ring: out of the 12 yards of 72038 once the bots reach them),
+    // tanks still kept 15 yards off
+    bool crowded = false;
+    for (uint32 n = wide + 1; n <= wide + 2 && places.size() < melee.size(); ++n)
+    {
+        for (float const turn : {0.0f, 0.5f})
+        {
+            std::vector<Position> tried = BpcMeleeRingTry(
+                valanar, hazards, n, turn * 2.0f * static_cast<float>(M_PI) / static_cast<float>(n), BPC_HIT_CLEARANCE);
+            if (tried.size() > places.size())
+            {
+                places.swap(tried);
+                crowded = true;
+            }
+            if (places.size() >= melee.size())
+                break;
+        }
+    }
+
+    std::vector<bool> used(places.size(), false);
+    std::vector<bool> placed(melee.size(), false);
+    size_t const rounds = std::min(places.size(), melee.size());
+    for (size_t round = 0; round < rounds; ++round)
+    {
+        float best = std::numeric_limits<float>::max();
+        size_t bi = 0;
+        size_t bp = 0;
+        for (size_t i = 0; i < melee.size(); ++i)
+        {
+            if (placed[i])
+                continue;
+            for (size_t p = 0; p < places.size(); ++p)
+            {
+                if (used[p])
+                    continue;
+                float const d = melee[i]->GetExactDist2d(places[p]);
+                if (d < best)
+                {
+                    best = d;
+                    bi = i;
+                    bp = p;
+                }
+            }
+        }
+        placed[bi] = true;
+        used[bp] = true;
+        st.place[melee[bi]->GetGUID()] = places[bp];
+    }
+
+    // swap places while it shortens the runs (sum of squares): the greedy pick leaves the last bot a long way round
+    auto run2 = [](Player* m, Position const& p)
+    { return m->GetExactDistSq(p.GetPositionX(), p.GetPositionY(), m->GetPositionZ()); };
+    for (uint32 pass = 0; pass < 8; ++pass)
+    {
+        bool improved = false;
+        for (auto a = st.place.begin(); a != st.place.end(); ++a)
+        {
+            for (auto b = std::next(a); b != st.place.end(); ++b)
+            {
+                Player* ma = ObjectAccessor::FindPlayer(a->first);
+                Player* mb = ObjectAccessor::FindPlayer(b->first);
+                if (!ma || !mb)
+                    continue;
+                if (run2(ma, b->second) + run2(mb, a->second) + 0.01f < run2(ma, a->second) + run2(mb, b->second))
+                {
+                    std::swap(a->second, b->second);
+                    improved = true;
+                }
+            }
+        }
+        if (!improved)
+            break;
+    }
+
+    LOG_INFO("playerbots", "[BPC402] melee places: {}/{} near hazards {}{}", places.size(), melee.size(),
+             hazards.size(), crowded ? " crowded" : "");
+}
+
+// this melee bot's place for the current cast, nullptr when it has none
+Position const* BpcMeleeCastPlace(Player* bot, Group* group, Unit* valanar)
+{
+    auto& st = IcecrownHelpers::IccState(bot->GetInstanceId()).bpcMeleeCast;
+    if (!st.builtAt || getMSTimeDiff(st.builtAt, getMSTime()) > BPC_MELEE_CAST_MS ||
+        st.anchor.GetExactDist2d(valanar) > BPC_CAST_TOLERANCE * 2.0f)
+        BpcBuildMeleeCast(bot, group, valanar, st);
+
+    auto it = st.place.find(bot->GetGUID());
+    return it != st.place.end() ? &it->second : nullptr;
+}
+
+// 25, during the cast: a point out of the vortex (36+ yards from Valanar) on the bot's own side, 15 yards clear of
+// tanks inside the vortex.
+enum class BpcCastOut
+{
+    Stay,
+    Move,
+    NoPoint
+};
+
+BpcCastOut BpcCastOutPoint(Player* bot, Group* group, Unit* valanar, Position& out)
+{
+    std::vector<Position> const tanks =
+        BpcCastHazards(bot, group, valanar, false, BPC_VORTEX_RADIUS + BPC_CAST_TOLERANCE);
+    Position const here(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    float const dist = bot->GetExactDist2d(valanar);
+    if (dist >= BPC_CAST_OUT_RING - BPC_CAST_TOLERANCE &&
+        BpcClearOf(tanks, here, BPC_HIT_CLEARANCE - BPC_CAST_TOLERANCE))
+        return BpcCastOut::Stay;
+
+    float const own = dist > 1.0f ? std::atan2(bot->GetPositionY() - valanar->GetPositionY(),
+                                               bot->GetPositionX() - valanar->GetPositionX())
+                                  : BpcAngleToCenter(valanar) + static_cast<float>(M_PI);
+    float const r0 = std::max(BPC_CAST_OUT_RING, dist);
+    float const deg = static_cast<float>(M_PI) / 180.0f;
+    for (float const extra : {0.0f, 6.0f, 12.0f})
+    {
+        for (float const turn : {0.0f, 20.0f, -20.0f, 40.0f, -40.0f, 60.0f, -60.0f, 90.0f, -90.0f})
+        {
+            float const a = own + turn * deg;
+            Position p;
+            if (BpcCheckPlace(valanar, valanar->GetPositionX() + (r0 + extra) * std::cos(a),
+                              valanar->GetPositionY() + (r0 + extra) * std::sin(a), p) &&
+                BpcClearOf(tanks, p, BPC_HIT_CLEARANCE))
+            {
+                out = p;
+                return BpcCastOut::Move;
+            }
+        }
+    }
+    return BpcCastOut::NoPoint;
 }
 }  // namespace
 
@@ -679,44 +880,46 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
     if (!group)
         return false;
 
-    // Melee: its own place on a ring around Valanar for the cast, then the attack brings it back. It used to step
-    // off every member closer than 12 yards, ranged and tanks too, wherever that led (#402).
+    // Melee: its own place on the ring around Valanar for the cast, then the attack brings it back. It used to step
+    // off every member closer than 12 yards, ranged and tanks too, wherever that led (#402). Without a place it stays.
     if (!BpcIsRangedRole(bot))
     {
-        Position place;
-        uint32 index = 0;
-        uint32 count = 0;
-        if (!BpcMeleeVortexPlace(bot, group, valanar, place, index, count))
+        Position const* place = BpcMeleeCastPlace(bot, group, valanar);
+        if (!place)
+        {
+            logOnce("melee without ring place, stays", bot->GetExactDist2d(valanar));
             return false;
+        }
 
         float const dist = bot->GetExactDist2d(place);
-        if (dist <= BPC_SLOT_TOLERANCE)
+        if (dist <= BPC_CAST_TOLERANCE)
             return false;
 
         logOnce("melee to ring place, away", dist);
-        MoveTo(bot->GetMapId(), place.GetPositionX(), place.GetPositionY(), place.GetPositionZ(), false, false, false,
-               true, MovementPriority::MOVEMENT_COMBAT);
+        MoveTo(bot->GetMapId(), place->GetPositionX(), place->GetPositionY(), place->GetPositionZ(), false, false,
+               false, true, MovementPriority::MOVEMENT_COMBAT);
         return true;
     }
 
-    // Ranged and healers in 25 hold (or reach) their fixed place: they took it when Valanar became empowered, so
-    // nobody runs across the hall when the cast begins (#348, second report).
+    // Ranged and healers in 25 step out of the vortex for the cast (dps from 26 to 36 yards on their own side,
+    // healers on 36 mostly stay), so none of them is hit and throws the others; after the cast the dps go back to
+    // their places (MaintainRangedSpacing). With 24 bots the 30-yard circle cannot hold everyone 12 yards apart.
     if (bot->GetMap()->Is25ManRaid())
     {
-        if (Position const* slot = BpcRangedSlot(bot, group, valanar))
+        Position out;
+        BpcCastOut const res = BpcCastOutPoint(bot, group, valanar, out);
+        if (res == BpcCastOut::Stay)
+            return false;
+        if (res == BpcCastOut::Move)
         {
-            float const dist = bot->GetExactDist2d(slot);
-            if (dist <= BPC_SLOT_TOLERANCE)
-                return false;
-
-            logOnce("goes to place in cast, away", dist);
-            MoveTo(bot->GetMapId(), slot->GetPositionX(), slot->GetPositionY(), slot->GetPositionZ(), false, false,
-                   false, true, MovementPriority::MOVEMENT_COMBAT);
+            logOnce("steps out of vortex, from valanar", bot->GetExactDist2d(valanar));
+            MoveTo(bot->GetMapId(), out.GetPositionX(), out.GetPositionY(), out.GetPositionZ(), false, false, false,
+                   true, MovementPriority::MOVEMENT_COMBAT);
             return true;
         }
     }
 
-    // 10 (and a 25 bot without a place): stand still unless a ranged/healer member is closer than 12 yards, then a
+    // 10 (and a 25 bot with no way out): stand still unless a ranged/healer member is closer than 12 yards, then a
     // step away from the ones that crowd it (#348 second report: no running across the hall).
     float nearestDist = 0.0f;
     float moveX = 0.0f;
