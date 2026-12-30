@@ -19,6 +19,7 @@
 
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 
 //Lord Marrogwar
 
@@ -552,6 +553,78 @@ bool IccPutricideAbominationTrigger::IsActive()
 }
 
 //BPC
+// Diagnostics only (#398): changes no behaviour. Grep "[BPC398]" in Playerbots.log.
+// "Bots pull mobs from behind the door during the Blood Prince Council": while a prince is present, writes one
+// line the first time a bot has an ordinary (not summoned) creature as its victim ("atk") and one line the first
+// time an ordinary creature shows up in a bot's attackers list ("seen"): who, which creature and where, how far
+// from the bot and from the hall centre, line of sight, whether the creature already fights the bot or someone
+// else, the bot's threat on it and the tail of the bot's own action history (which action did it).
+// Summoned creatures (bombs, balls, nuclei, vortices, pets) and the three princes are skipped.
+// The dedupe sets are shared by all raid instances, so they are guarded by a mutex.
+static void IccBpcStrayDiag(Player* bot, PlayerbotAI* botAI)
+{
+    static std::mutex mtx;
+    static std::unordered_set<uint64> seenVictim;
+    static std::unordered_set<uint64> seenAttacker;
+
+    auto isStray = [](Unit* unit) -> Creature*
+    {
+        Creature* c = unit ? unit->ToCreature() : nullptr;
+        if (!c || c->IsSummon() || c->IsPet() || c->IsTotem() || c->IsGuardian())
+            return nullptr;
+
+        uint32 const entry = c->GetEntry();
+        if (entry == NPC_PRINCE_KELESETH || entry == NPC_PRINCE_TALDARAM || entry == NPC_PRINCE_VALANAR)
+            return nullptr;
+
+        return c;
+    };
+
+    auto report = [&](char const* kind, Creature* c)
+    {
+        Unit* mobVictim = c->GetVictim();
+        std::string last;
+        if (Engine* engine = botAI->GetCurrentEngine())
+        {
+            last = engine->GetLastAction();
+            if (last.size() > 150)
+                last = last.substr(last.size() - 150);
+        }
+
+        LOG_INFO("playerbots",
+                 "[BPC398] {} bot {} class {} -> {} {} at {:.0f},{:.0f},{:.0f} bot_dist {:.1f} bot_at {:.0f},{:.0f},{:.0f} "
+                 "center_dist {:.1f} los {} mob_in_combat {} mob_victim {} bot_threat {:.0f} last {}",
+                 kind, bot->GetName(), uint32(bot->getClass()), c->GetEntry(), c->GetName(), c->GetPositionX(),
+                 c->GetPositionY(), c->GetPositionZ(), bot->GetExactDist(c), bot->GetPositionX(), bot->GetPositionY(),
+                 bot->GetPositionZ(), c->GetExactDist2d(ICC_BPC_CENTER_POSITION),
+                 bot->IsWithinLOSInMap(c) ? 1 : 0, c->IsInCombat() ? 1 : 0,
+                 mobVictim ? mobVictim->GetName() : std::string("none"), c->GetThreatMgr().GetThreat(bot), last);
+    };
+
+    std::lock_guard<std::mutex> guard(mtx);
+    if (seenVictim.size() > 4000)
+        seenVictim.clear();
+    if (seenAttacker.size() > 4000)
+        seenAttacker.clear();
+
+    if (Creature* victim = isStray(bot->GetVictim()))
+    {
+        if (seenVictim.insert(victim->GetGUID().GetRawValue()).second)
+            report("atk", victim);
+    }
+
+    auto* context = botAI->GetAiObjectContext();
+    GuidVector const attackers = AI_VALUE(GuidVector, "attackers");
+    for (ObjectGuid const& guid : attackers)
+    {
+        if (Creature* c = isStray(botAI->GetUnit(guid)))
+        {
+            if (seenAttacker.insert(c->GetGUID().GetRawValue()).second)
+                report("seen", c);
+        }
+    }
+}
+
 bool IccBpcKelesethTankTrigger::IsActive()
 {
     Unit* boss = AI_VALUE2(Unit*, "find target", "prince keleseth");
@@ -578,6 +651,8 @@ bool IccBpcMainTankTrigger::IsActive()
 
     if (!IccAnyBloodPrincePresent(botAI))
         return false;
+
+    IccBpcStrayDiag(bot, botAI);
 
     IccStripExperienced(bot);
 
@@ -807,6 +882,8 @@ bool IccBpcBallOfFlameTrigger::IsActive()
 
     if (!IccAnyBloodPrincePresent(botAI))
         return false;
+
+    IccBpcStrayDiag(bot, botAI);
 
     // Any Ball of Flame or Ball of Inferno Flame that chases someone. This used to wait for Taldaram's
     // Invocation of Blood, but he conjures the plain Ball of Flame while NOT empowered, so for about two
