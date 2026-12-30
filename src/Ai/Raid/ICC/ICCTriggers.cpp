@@ -671,14 +671,32 @@ bool IccBpcEmpoweredVortexTrigger::IsActive()
     if (!valanar)
         return false;
 
-    Aura* aura = botAI->GetAura("Shadow Prison", bot, false, true);
-    if (aura)
-        if (aura->GetStackAmount() > 12)
-            return false;
-
     Aura* auraValanar = botAI->GetAura("Invocation of Blood", valanar);
     if (!auraValanar)
         return false;
+
+    // Shadow Prison (heroic) hurts per second of movement and stacks. Over 12 stacks the tactic is off (upstream).
+    // In 25 melee bots go out to their places once per phase and then stand (#402), so they may go up to 18 stacks
+    // (as bomb-assigned bots do); staying at the boss for the cast costs more than the run.
+    if (Aura* aura = botAI->GetAura("Shadow Prison", bot, false, true))
+    {
+        bool const melee25 = bot->GetMap()->Is25ManRaid() && !PlayerbotAI::IsTank(bot) &&
+                             !PlayerbotAI::IsRanged(bot) && !PlayerbotAI::IsHeal(bot);
+        uint8 const limit = melee25 ? 18 : 12;
+        if (aura->GetStackAmount() > limit)
+        {
+            auto& timers = IcecrownHelpers::IccState(bot->GetInstanceId()).bpcPrisonLogTimers;
+            uint32 const now = getMSTime();
+            auto it = timers.find(bot->GetGUID());
+            if (it == timers.end() || getMSTimeDiff(it->second, now) >= 10000)
+            {
+                timers[bot->GetGUID()] = now;
+                LOG_INFO("playerbots", "[BPC402C] {} shadow prison {} stacks, vortex tactic off{}", bot->GetName(),
+                         aura->GetStackAmount(), melee25 ? " (melee)" : "");
+            }
+            return false;
+        }
+    }
 
     return true;
 }

@@ -123,6 +123,8 @@ namespace IcecrownHelpers
         std::map<ObjectGuid, int> dbsBotSlotMemory;
 
         std::map<ObjectGuid, uint32> bpcSpreadLockTimers;
+        // Blood Prince Council: per-bot throttle of the [BPC402C] Shadow Prison line (#402)
+        std::map<ObjectGuid, uint32> bpcPrisonLogTimers;
 
         // Blood Prince Council 25: fixed places of ranged/healer bots while Valanar is empowered (#402)
         struct BpcRangedSlots

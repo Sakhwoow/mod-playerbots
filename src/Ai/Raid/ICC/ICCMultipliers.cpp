@@ -546,8 +546,41 @@ static void IccBpcAoeHeldDiag(Player* bot, Action* action)
              action->getName());
 }
 
+// #402 second report: in 25, while Valanar is empowered, ranged dps and melee bots hold the places of
+// IccBpcEmpoweredVortexAction and do not walk to a target. A melee bot cannot hit Valanar 12 yards away from his tank,
+// and a bot that runs in breaks the 12 yards of Empowered Shock Vortex for the whole group. Only plain movement is
+// held: attacking from where the bot stands, the vortex places, AoE avoidance and the Ball of Flame go on. Healers,
+// tanks, bomb-assigned bots and the bot chased by a ball are not held. Checked before the Keleseth branch: the hold
+// must not depend on Keleseth being in this bot's threat list.
+static bool IccBpcValanarPlaceHold(PlayerbotAI* botAI, Player* bot, Unit* valanar, Action* action)
+{
+    if (!dynamic_cast<MovementAction*>(action) || dynamic_cast<AttackAction*>(action) ||
+        dynamic_cast<IccBpcEmpoweredVortexAction*>(action) || dynamic_cast<AvoidAoeAction*>(action) ||
+        dynamic_cast<IccBpcBallOfFlameAction*>(action))
+        return false;
+
+    if (!valanar || !bot->GetMap()->Is25ManRaid() || PlayerbotAI::IsTank(bot) || PlayerbotAI::IsHeal(bot))
+        return false;
+
+    if (!botAI->GetAura("Invocation of Blood", valanar))
+        return false;
+
+    if (IccBpcAssignedKineticBomb(botAI))
+        return false;
+
+    Unit* chasingBall = nullptr;
+    if (IccBpcBallOfFlameVictim(bot, &chasingBall) == bot && chasingBall)
+        return false;
+
+    return true;
+}
+
 float IccBpcAssistMultiplier::GetValue(Action* action)
 {
+    if (dynamic_cast<MovementAction*>(action) && !dynamic_cast<AttackAction*>(action) &&
+        IccBpcValanarPlaceHold(botAI, bot, AI_VALUE2(Unit*, "find target", "prince valanar"), action))
+        return 0.0f;
+
     Unit* keleseth = AI_VALUE2(Unit*, "find target", "prince keleseth");
     if (!keleseth)
     {
