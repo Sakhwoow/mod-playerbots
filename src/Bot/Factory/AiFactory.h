@@ -35,6 +35,9 @@ public:
     static std::map<uint8, uint32> GetPlayerSpecTabs(Player* player);
     static BotRoles GetPlayerRoles(Player* player);
     static std::string GetPlayerSpecName(Player* player);
+    // #87: role/spec helpers must not crash on a null player. Logs "[NULLSPEC87] <where> caller=GetPlayerSpecTabs+0x..."
+    // (rate limited); file address of the caller = that offset + address of AiFactory::GetPlayerSpecTabs in the binary.
+    static void ReportNullPlayer(char const* where, void const* caller);
 };
 
 #endif

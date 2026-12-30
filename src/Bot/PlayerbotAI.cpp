@@ -2166,6 +2166,12 @@ void PlayerbotAI::ResetStrategies(bool /*load*/)
 
 bool PlayerbotAI::IsRanged(Player* player, bool bySpec)
 {
+    if (!player)
+    {
+        AiFactory::ReportNullPlayer("IsRanged", __builtin_return_address(0));  // #87
+        return false;
+    }
+
     PlayerbotAI* botAi = GET_PLAYERBOT_AI(player);
     if (!bySpec && botAi)
         return botAi->ContainsStrategy(STRATEGY_TYPE_RANGED);
@@ -2201,7 +2207,7 @@ bool PlayerbotAI::IsRanged(Player* player, bool bySpec)
     return true;
 }
 
-bool PlayerbotAI::IsMelee(Player* player, bool bySpec) { return !IsRanged(player, bySpec); }
+bool PlayerbotAI::IsMelee(Player* player, bool bySpec) { return player && !IsRanged(player, bySpec); }  // #87: null is not melee
 
 bool PlayerbotAI::IsCaster(Player* player, bool bySpec)
 {
@@ -2535,6 +2541,12 @@ int32 PlayerbotAI::GetMeleeIndex(Player* player)
 
 bool PlayerbotAI::IsTank(Player* player, bool bySpec)
 {
+    if (!player)
+    {
+        AiFactory::ReportNullPlayer("IsTank", __builtin_return_address(0));  // #87
+        return false;
+    }
+
     PlayerbotAI* botAi = GET_PLAYERBOT_AI(player);
     if (!bySpec && botAi)
         return botAi->ContainsStrategy(STRATEGY_TYPE_TANK);
@@ -2573,6 +2585,12 @@ bool PlayerbotAI::IsTank(Player* player, bool bySpec)
 
 bool PlayerbotAI::IsHeal(Player* player, bool bySpec)
 {
+    if (!player)
+    {
+        AiFactory::ReportNullPlayer("IsHeal", __builtin_return_address(0));  // #87
+        return false;
+    }
+
     PlayerbotAI* botAi = GET_PLAYERBOT_AI(player);
     if (!bySpec && botAi)
         return botAi->ContainsStrategy(STRATEGY_TYPE_HEAL);
@@ -2610,6 +2628,12 @@ bool PlayerbotAI::IsHeal(Player* player, bool bySpec)
 
 bool PlayerbotAI::IsDps(Player* player, bool bySpec)
 {
+    if (!player)
+    {
+        AiFactory::ReportNullPlayer("IsDps", __builtin_return_address(0));  // #87
+        return false;
+    }
+
     PlayerbotAI* botAi = GET_PLAYERBOT_AI(player);
     if (!bySpec && botAi)
         return botAi->ContainsStrategy(STRATEGY_TYPE_DPS);

@@ -12,6 +12,7 @@
 #include "Group.h"
 #include "HunterAiObjectContext.h"
 #include "Item.h"
+#include "Log.h"
 #include "MageAiObjectContext.h"
 #include "PaladinAiObjectContext.h"
 #include "PlayerbotAI.h"
@@ -26,6 +27,9 @@
 #include "SpellMgr.h"
 #include "WarlockAiObjectContext.h"
 #include "WarriorAiObjectContext.h"
+
+#include <atomic>
+#include <cstdint>
 
 namespace
 {
@@ -65,8 +69,28 @@ AiObjectContext* AiFactory::createAiObjectContext(Player* player, PlayerbotAI* b
     return new AiObjectContext(botAI);
 }
 
+void AiFactory::ReportNullPlayer(char const* where, void const* caller)
+{
+    // #87: x5 crashed 31.12.2026 04:05 in GetPlayerSpecTabs(nullptr); the caller is unknown (no core dump).
+    static std::atomic<uint32> count{0};
+    uint32 const n = ++count;
+    if (n > 50 && (n % 1000) != 0)
+        return;
+
+    std::intptr_t const offset = reinterpret_cast<std::intptr_t>(caller) -
+                                 reinterpret_cast<std::intptr_t>(&AiFactory::GetPlayerSpecTabs);
+    LOG_ERROR("playerbots", "[NULLSPEC87] {} called with null player, caller=GetPlayerSpecTabs{}{:#x} (count {})", where,
+              offset < 0 ? "-" : "+", static_cast<uint64>(offset < 0 ? -offset : offset), n);
+}
+
 uint8 AiFactory::GetPlayerSpecTab(Player* bot)
 {
+    if (!bot)
+    {
+        ReportNullPlayer("GetPlayerSpecTab", __builtin_return_address(0));
+        return 0;
+    }
+
     std::map<uint8, uint32> tabs = GetPlayerSpecTabs(bot);
 
     if (bot->GetLevel() >= 10 && ((tabs[0] + tabs[1] + tabs[2]) > 0))
@@ -110,6 +134,12 @@ uint8 AiFactory::GetPlayerSpecTab(Player* bot)
 std::map<uint8, uint32> AiFactory::GetPlayerSpecTabs(Player* bot)
 {
     std::map<uint8, uint32> tabs = {{0, 0}, {0, 0}, {0, 0}};
+    if (!bot)
+    {
+        ReportNullPlayer("GetPlayerSpecTabs", __builtin_return_address(0));
+        return tabs;
+    }
+
     PlayerTalentMap const& talentMap = bot->GetTalentMap();
     for (PlayerTalentMap::const_iterator i = talentMap.begin(); i != talentMap.end(); ++i)
     {
@@ -142,6 +172,12 @@ std::map<uint8, uint32> AiFactory::GetPlayerSpecTabs(Player* bot)
 BotRoles AiFactory::GetPlayerRoles(Player* player)
 {
     BotRoles role = BOT_ROLE_NONE;
+    if (!player)
+    {
+        ReportNullPlayer("GetPlayerRoles", __builtin_return_address(0));
+        return role;
+    }
+
     uint8 tab = GetPlayerSpecTab(player);
 
     switch (player->getClass())
@@ -191,6 +227,12 @@ BotRoles AiFactory::GetPlayerRoles(Player* player)
 std::string AiFactory::GetPlayerSpecName(Player* player)
 {
     std::string specName;
+    if (!player)
+    {
+        ReportNullPlayer("GetPlayerSpecName", __builtin_return_address(0));
+        return specName;
+    }
+
     int tab = GetPlayerSpecTab(player);
     switch (player->getClass())
     {
