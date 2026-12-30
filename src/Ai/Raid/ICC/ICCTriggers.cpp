@@ -593,8 +593,8 @@ static void IccBpcStrayDiag(Player* bot, PlayerbotAI* botAI)
         }
 
         LOG_INFO("playerbots",
-                 "[BPC398] {} bot {} class {} -> {} {} at {:.0f},{:.0f},{:.0f} bot_dist {:.1f} bot_at {:.0f},{:.0f},{:.0f} "
-                 "center_dist {:.1f} los {} mob_in_combat {} mob_victim {} bot_threat {:.0f} last {}",
+                 "[BPC398] {} bot {} class {} -> {} {} at {:.0f},{:.0f},{:.0f} bot_dist {:.1f} "
+                 "bot_at {:.0f},{:.0f},{:.0f} center_dist {:.1f} los {} mob_in_combat {} mob_victim {} bot_threat {:.0f} last {}",
                  kind, bot->GetName(), uint32(bot->getClass()), c->GetEntry(), c->GetName(), c->GetPositionX(),
                  c->GetPositionY(), c->GetPositionZ(), bot->GetExactDist(c), bot->GetPositionX(), bot->GetPositionY(),
                  bot->GetPositionZ(), c->GetExactDist2d(ICC_BPC_CENTER_POSITION),
