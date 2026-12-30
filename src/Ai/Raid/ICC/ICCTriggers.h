@@ -151,6 +151,15 @@ enum CreatureIdsICC
 
 };
 
+// Task #293: Valithria's encounter zones an invisible "The Lich King" (16980, the voice of the event) into combat
+// with the whole raid, so the plain name lookup ran every Lich King tactic in her room and its platform fixes
+// teleported bots to the Frozen Throne or to its height (840.857). Only the real boss counts.
+inline Unit* IccFindLichKing(PlayerbotAI* botAI)
+{
+    Unit* lichKing = botAI->GetAiObjectContext()->GetValue<Unit*>("find target", "the lich king")->Get();
+    return lichKing && lichKing->GetEntry() == NPC_THE_LICH_KING ? lichKing : nullptr;
+}
+
 enum SpellIdsICC
 {
     // ICC cheat spells

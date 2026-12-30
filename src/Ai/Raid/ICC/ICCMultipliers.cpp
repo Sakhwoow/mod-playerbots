@@ -1050,7 +1050,7 @@ float IccLichKingAddsMultiplier::GetValue(Action* action)
         return 1.0f;
     }
 
-    Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    Unit* boss = IccFindLichKing(botAI);
     if (!boss)
         return 1.0f;
 
@@ -1059,7 +1059,7 @@ float IccLichKingAddsMultiplier::GetValue(Action* action)
         dynamic_cast<CastCleanseDiseaseOnPartyAction*>(action) ||
         dynamic_cast<CastCleanseSpiritCurseOnPartyAction*>(action) || dynamic_cast<CastCleanseSpiritAction*>(action))
     {
-        Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+        Unit* boss = IccFindLichKing(botAI);
         if (!boss)
             return 1.0f;
 

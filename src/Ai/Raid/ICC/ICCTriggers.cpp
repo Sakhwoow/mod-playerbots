@@ -1432,7 +1432,7 @@ bool IccSindragosaFrostBombTrigger::IsActive()
 
 bool IccLichKingShadowTrapTrigger::IsActive()
 {
-    Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    Unit* boss = IccFindLichKing(botAI);
     if (!boss)
         return false;
 
@@ -1465,7 +1465,7 @@ bool IccLichKingShadowTrapTrigger::IsActive()
 
 bool IccLichKingNecroticPlagueTrigger::IsActive()
 {
-    if (!AI_VALUE2(Unit*, "find target", "the lich king"))
+    if (!IccFindLichKing(botAI))
         return false;
 
     return botAI->HasAura("Necrotic Plague", bot);
@@ -1473,7 +1473,7 @@ bool IccLichKingNecroticPlagueTrigger::IsActive()
 
 bool IccLichKingWinterTrigger::IsActive()
 {
-    Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    Unit* boss = IccFindLichKing(botAI);
     if (!boss)
         return false;
 
@@ -1492,7 +1492,7 @@ bool IccLichKingAddsTrigger::IsActive()
         bot->FindNearestCreature(NPC_TERENAS_MENETHIL, 30.0f))
         return true;
 
-    if (!AI_VALUE2(Unit*, "find target", "the lich king"))
+    if (!IccFindLichKing(botAI))
         return false;
 
     return true;

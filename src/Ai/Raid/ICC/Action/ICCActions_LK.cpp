@@ -314,7 +314,7 @@ static void HandleSoulReaper(PlayerbotAI* botAI, Player* bot)
 
 bool IccLichKingShadowTrapAction::Execute(Event /*event*/)
 {
-    Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    Unit* boss = IccFindLichKing(botAI);
     if (!boss || !PlayerbotAI::IsTank(bot))
         return false;
 
@@ -464,7 +464,7 @@ bool IccLichKingNecroticPlagueAction::Execute(Event /*event*/)
 
     // During winter (boss <= 71% HP) approach from behind the shambling to
     // avoid its frontal Shockwave.
-    Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    Unit* boss = IccFindLichKing(botAI);
     bool const duringWinter = boss && !boss->HealthAbovePct(71);
 
     if (duringWinter)
@@ -511,7 +511,7 @@ bool IccLichKingNecroticPlagueAction::Execute(Event /*event*/)
 
 bool IccLichKingWinterAction::Execute(Event /*event*/)
 {
-    Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    Unit* boss = IccFindLichKing(botAI);
     if (!boss)
         return false;
 
@@ -822,7 +822,7 @@ bool IccLichKingWinterAction::ClearInvalidTarget()
     if (!currentTarget)
         return false;
 
-    Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    Unit* boss = IccFindLichKing(botAI);
     bool doClear = false;
 
     // Bots must not fight the boss during Remorseless Winter
@@ -1116,7 +1116,7 @@ bool IccLichKingWinterAction::IsValidCollectibleAdd(Unit* unit) const
 
 bool IccLichKingWinterAction::HandleTankPositioning()
 {
-    Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    Unit* boss = IccFindLichKing(botAI);
     if (!boss)
         return false;
 
@@ -1969,7 +1969,7 @@ bool IccLichKingAddsAction::Execute(Event /*event*/)
     if (bot->HasAura(SPELL_HARVEST_SOUL_VALKYR))
         return false;
 
-    Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    Unit* boss = IccFindLichKing(botAI);
     LogLkTransition381(bot, boss);
     Difficulty const diff = bot->GetRaidDifficulty();
     bool const hasPlague = botAI->HasAura("Necrotic Plague", bot);
@@ -4052,7 +4052,7 @@ bool IccLichKingAddsAction::HandleDefileMechanics(Unit* boss, Difficulty diff)
 
 bool IccLichKingAddsAction::HandleValkyrMechanics(Difficulty diff)
 {
-    Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    Unit* boss = IccFindLichKing(botAI);
     Group* group = bot->GetGroup();
     if (!group)
         return false;
@@ -4173,7 +4173,7 @@ bool IccLichKingAddsAction::HandleValkyrAssignment(std::vector<Unit*> const& gra
     if (!group)
         return false;
 
-    Unit* boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    Unit* boss = IccFindLichKing(botAI);
     if (boss && boss->HealthBelowPct(40))
         return false;
 
@@ -4666,7 +4666,7 @@ bool IccLichKingAddsAction::HandleVileSpiritMechanics()
     // Skip the spirit-flee logic entirely if boss is casting Harvest Soul(s).
     // The harvested player must stay alive — flee movement breaks range for
     // healers and gets the soul victim killed, buffing LK and wiping raid.
-    Unit* Boss = AI_VALUE2(Unit*, "find target", "the lich king");
+    Unit* Boss = IccFindLichKing(botAI);
     bool const bossCastingHarvest = Boss && Boss->HasUnitState(UNIT_STATE_CASTING) &&
         (Boss->FindCurrentSpellBySpellId(SPELL_HARVEST_SOUL_LK) ||
          Boss->FindCurrentSpellBySpellId(SPELL_HARVEST_SOULS_LK_25) ||
