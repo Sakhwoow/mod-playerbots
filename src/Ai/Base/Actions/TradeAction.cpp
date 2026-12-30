@@ -69,7 +69,9 @@ bool TradeAction::Execute(Event event)
         if (!bot->GetTrader() || item->IsInTrade())
             continue;
 
-        int8 slot = item->CanBeTraded() ? -1 : TRADE_SLOT_NONTRADED;
+        // trade=true: a soulbound item looted in the group less than 2 hours ago may be traded to a player
+        // who was present at the loot; the core still checks the allowed list (IsBindedNotWith) (#405).
+        int8 slot = item->CanBeTraded(false, true) ? -1 : TRADE_SLOT_NONTRADED;
         if (TradeItem(item, slot) && slot != TRADE_SLOT_NONTRADED && ++traded >= uint32(count))
             break;
     }
