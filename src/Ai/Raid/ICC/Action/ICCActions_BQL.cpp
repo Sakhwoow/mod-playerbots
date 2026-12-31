@@ -529,7 +529,10 @@ bool IccBqlGroupPositionAction::HandleGroupPosition(Unit* boss, Aura* frenzyAura
         postAirLanding = false;
     }
 
-    bool bossMovingToCenter = groundPhaseEstablished && !bossAirborne && !postAirLanding &&
+    // Her spawn point is already within 10 yards of the tank position, so the latch above arms at
+    // the pull, and her walk out to the raid looked like the pre-air move: everybody, tanks
+    // included, was ordered to the center. Before the real flight she drops her victim (#357).
+    bool bossMovingToCenter = groundPhaseEstablished && !bossAirborne && !postAirLanding && !boss->GetVictim() &&
                               bossFromCenter < 20.0f && bossFromTank > 10.0f;
     bool isAirPhase = bossAirborne || bossMovingToCenter;
 
