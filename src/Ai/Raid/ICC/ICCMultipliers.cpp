@@ -1163,6 +1163,10 @@ float IccLichKingAddsMultiplier::GetValue(Action* action)
             return 0.0f;
     }
 
+    // Vile Spirits chase the ghouls and burst inside the melee group.
+    if (boss->HealthBelowPct(41) && dynamic_cast<CastArmyOfTheDeadAction*>(action))
+        return 0.0f;
+
     if (IccBossHasRemorselessWinter(boss))
     {
         // Winter action and facing take priority

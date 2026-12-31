@@ -4676,22 +4676,21 @@ bool IccLichKingAddsAction::HandleVileSpiritMechanics()
 
     if (!PlayerbotAI::IsTank(bot) && !bossCastingHarvest)
     {
-        // Flee to MT if a spirit is targeting this bot OR is within FLEE_RANGE.
-        // Either condition is enough — proximity catches spirits that haven't
-        // committed a target yet, targeting catches faraway chasers.
-        static constexpr float FLEE_RANGE = 15.0f;
+        // Spirits hover 13-18 yards above the floor before they dive. Only the ones that came down matter,
+        // otherwise the whole raid runs for the full hover time.
+        static constexpr float FLEE_RANGE = 13.0f;
+        static constexpr float DIVE_HEIGHT = 8.0f;
 
-        Unit* chaser = nullptr;
+        std::vector<Unit*> divingSpirits;
+        bool spiritClose = false;
         for (Unit* spirit : spirits)
         {
-            bool const isTargetingBot = spirit->GetVictim() &&
-                                        spirit->GetVictim()->GetGUID() == bot->GetGUID();
-            bool const isClose = bot->GetDistance2d(spirit) < FLEE_RANGE;
-            if (isTargetingBot || isClose)
-            {
-                chaser = spirit;
-                break;
-            }
+            if (spirit->GetPositionZ() - bot->GetPositionZ() > DIVE_HEIGHT)
+                continue;
+
+            divingSpirits.push_back(spirit);
+            if (bot->GetExactDist2d(spirit) < FLEE_RANGE)
+                spiritClose = true;
         }
 
         // #323: a spirit that has picked THIS bot as its victim bursts on contact (Spirit Burst, 5 yards,
@@ -4747,19 +4746,49 @@ bool IccLichKingAddsAction::HandleVileSpiritMechanics()
                           true, false);
         }
 
-        if (chaser)
+        if (spiritClose)
         {
-            // Flee toward main tank in 10y increments, leash ignored
-            Unit* mainTank = AI_VALUE(Unit*, "main tank");
-            if (mainTank && mainTank->IsAlive())
+            // Spirit Burst hits everyone within 5 yards, so step away from the diving spirits instead of
+            // gathering on the main tank: the step that ends farthest from all of them wins.
+            static constexpr float FLEE_STEP = 10.0f;
+            static constexpr int FLEE_DIRECTIONS = 12;
+
+            float bestX = 0.0f;
+            float bestY = 0.0f;
+            float bestClearance = 0.0f;
+            float const firstAngle = static_cast<float>(bot->GetGUID().GetCounter() % 10) * 0.05f;
+            for (int i = 0; i < FLEE_DIRECTIONS; ++i)
             {
-                auto const [fx, fy] = DefileAwareStep(mainTank->GetPositionX(), mainTank->GetPositionY(), defiles, diff);
+                float const angle = firstAngle + 2.0f * static_cast<float>(M_PI) * i / FLEE_DIRECTIONS;
+                float const x = bot->GetPositionX() + std::cos(angle) * FLEE_STEP;
+                float const y = bot->GetPositionY() + std::sin(angle) * FLEE_STEP;
+                if (DistToLkCenter2d(x, y) > LK_PLATFORM_SAFE_RADIUS)
+                    continue;
+
+                Position const spot(x, y, bot->GetPositionZ());
+                if (!IsSlotSafeFromDefile(spot))
+                    continue;
+
+                float clearance = std::numeric_limits<float>::max();
+                for (Unit const* spirit : divingSpirits)
+                    clearance = std::min(clearance, spirit->GetExactDist2d(x, y));
+
+                if (clearance > bestClearance)
+                {
+                    bestClearance = clearance;
+                    bestX = x;
+                    bestY = y;
+                }
+            }
+
+            if (bestClearance > 0.0f)
+            {
+                auto const [fx, fy] = DefileAwareStep(bestX, bestY, defiles, diff);
                 float fz = slotPos.GetPositionZ();
                 bot->UpdateAllowedPositionZ(fx, fy, fz);
                 return MoveTo(bot->GetMapId(), fx, fy, fz, false, false, false, true, MovementPriority::MOVEMENT_FORCED,
                               true, false);
             }
-            // No MT — fall through to leash logic
         }
     }
 
