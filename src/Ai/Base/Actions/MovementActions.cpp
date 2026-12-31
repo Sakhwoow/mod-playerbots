@@ -36,6 +36,7 @@
 #include "Vehicle.h"
 #include "WaypointMovementGenerator.h"
 #include "G3D/Vector3.h"
+#include "Transport.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -186,7 +187,10 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
         return false;
     }
 
-    bool generatePath = !bot->IsFlying() && !bot->isSwimming();
+    // The deck of a sailing ship is on neither the navmesh nor the map height: both give the ground below, and
+    // the bot walked down through the deck (ICC, Gunship Battle, #353). On a ship he goes straight.
+    Transport* ship = bot->GetTransport();
+    bool generatePath = !bot->IsFlying() && !bot->isSwimming() && !(ship && ship->IsMotionTransport());
     bool disableMoveSplinePath =
         sPlayerbotAIConfig.DisableMoveSplinePath >= 2 ||
         (sPlayerbotAIConfig.DisableMoveSplinePath == 1 && bot->InBattleground());
