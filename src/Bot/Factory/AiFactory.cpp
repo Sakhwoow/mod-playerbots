@@ -629,9 +629,9 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
     if (sPlayerbotAIConfig.AutoSaveMana && PlayerbotAI::IsHeal(player, true))
         nonCombatEngine->addStrategy("save mana", false);
 
-    if ((sRandomPlayerbotMgr.IsRandomBot(player) ||
-         sRandomPlayerbotMgr.IsAccountType(player->GetSession()->GetAccountId(), 3)) &&
-        !player->InBattleground())
+    bool const isRandomBot = sRandomPlayerbotMgr.IsRandomBot(player);
+    bool const isGuildBot = !isRandomBot && sRandomPlayerbotMgr.IsAccountType(player->GetSession()->GetAccountId(), 3);
+    if ((isRandomBot || isGuildBot) && !player->InBattleground())
     {
         Player* master = facade->GetMaster();
 
@@ -664,7 +664,10 @@ void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const
             else
                 nonCombatEngine->addStrategy("move random", false);
 
-            if (sPlayerbotAIConfig.RandomBotJoinBG)
+            // Гильдейский бот живого игрока (тип 3) сам в очередь поля боя и арены не встаёт: иначе он
+            // пропадает из мира и не принимает приглашение игрока (#437). На поле боя он идёт только
+            // в группе игрока, когда игрок встал в очередь сам.
+            if (sPlayerbotAIConfig.RandomBotJoinBG && !isGuildBot)
                 nonCombatEngine->addStrategy("bg", false);
 
             // if (!master || GET_PLAYERBOT_AI(master))

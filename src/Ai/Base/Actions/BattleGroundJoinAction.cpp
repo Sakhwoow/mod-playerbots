@@ -1032,10 +1032,12 @@ bool BGStatusAction::Execute(Event event)
     {
         // A random bot may have queued on its own before a real player invited it. Without this it
         // leaves that player's party or raid as soon as the battleground pops.
+        // Гильдейский бот живого игрока (тип 3) случайным не считается, но очередь ему отменяем так же (#437).
         Player* master = botAI->GetMaster();
-        if (IsRandomBot && !isArena && master && IsRealPlayer(master) && bot->GetGroup() &&
+        if (!isArena && master && IsRealPlayer(master) && bot->GetGroup() &&
             master->GetGroup() == bot->GetGroup() && !master->InBattleground() &&
-            !master->InBattlegroundQueueForBattlegroundQueueType(queueTypeId))
+            !master->InBattlegroundQueueForBattlegroundQueueType(queueTypeId) &&
+            (IsRandomBot || sRandomPlayerbotMgr.IsAccountType(bot->GetSession()->GetAccountId(), 3)))
         {
             WorldPacket packet(CMSG_BATTLEFIELD_PORT, 20);
             packet << type << unk2 << (uint32)_bgTypeId << unk << uint8(0);
