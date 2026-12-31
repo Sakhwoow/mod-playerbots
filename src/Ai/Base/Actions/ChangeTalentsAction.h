@@ -29,8 +29,8 @@ private:
     // TalentSpec* GetBestPremadeSpec(uint32 spec);
     std::string TalentsHelp();
     std::string SpecList();
-    std::string SpecPick(std::string param);
-    std::string SpecApply(std::string param);
+    std::string SpecPick(std::string param, bool& picked);
+    std::string SpecApply(std::string param, bool& applied);
 };
 
 class AutoSetTalentsAction : public ChangeTalentsAction

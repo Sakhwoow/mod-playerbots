@@ -3359,7 +3359,14 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player* const bot)
     // which never fires because Randomize() exits early when InBattleground(). Fix it here.
     if (sPlayerbotAIConfig.randomBotArenaTeamMemberGuids.count(bot->GetGUID().GetRawValue()))
     {
-        if (!IsSpecPvp(bot->GetGUID().GetCounter(), bot->getClass()))
+        // #438: the PvP spec closest to the talents (a restoration shaman gets "resto pvp", not the first PvP
+        // spec "ele pvp"); the first PvP spec stays the fallback when no talents are learned yet.
+        int32 const pvpSpecNo = IsSpecPvp(bot->GetGUID().GetCounter(), bot->getClass())
+                                    ? -1
+                                    : PlayerbotFactory::FindSpecNoByTalents(bot, true);
+        if (pvpSpecNo >= 0)
+            SetValue(bot->GetGUID().GetCounter(), "specNo", uint32(pvpSpecNo) + 1);
+        else if (!IsSpecPvp(bot->GetGUID().GetCounter(), bot->getClass()))
         {
             uint8 cls = bot->getClass();
             for (uint32 i = 0; i < MAX_SPECNO; ++i)

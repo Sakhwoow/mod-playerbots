@@ -26,6 +26,7 @@ bool ChangeTalentsAction::Execute(Event event)
     std::string param = event.getParam();
 
     std::ostringstream out;
+    bool talentsChanged = false;
 
     if (!param.empty())
     {
@@ -38,6 +39,8 @@ bool ChangeTalentsAction::Execute(Event event)
             if (param.find("switch 1") != std::string::npos)
             {
                 bot->ActivateSpec(0);
+                PlayerbotFactory::SyncSpecNoWithTalents(bot);
+                talentsChanged = true;
                 out << "Active first talent";
                 botAI->ResetStrategies();
             }
@@ -49,6 +52,8 @@ bool ChangeTalentsAction::Execute(Event event)
                     bot->CastSpell(bot, 63624, true, nullptr, nullptr, bot->GetGUID());
                 }
                 bot->ActivateSpec(1);
+                PlayerbotFactory::SyncSpecNoWithTalents(bot);
+                talentsChanged = true;
                 out << "Active second talent";
                 botAI->ResetStrategies();
             }
@@ -57,6 +62,8 @@ bool ChangeTalentsAction::Execute(Event event)
         {
             PlayerbotFactory factory(bot, bot->GetLevel());
             factory.InitTalentsTree(true);
+            PlayerbotFactory::SyncSpecNoWithTalents(bot);
+            talentsChanged = true;
             out << "Auto pick talents";
             botAI->ResetStrategies();
         }
@@ -67,13 +74,13 @@ bool ChangeTalentsAction::Execute(Event event)
         else if (param.find("spec ") != std::string::npos)
         {
             param = param.substr(5);
-            out << SpecPick(param);
+            out << SpecPick(param, talentsChanged);
             botAI->ResetStrategies();
         }
         else if (param.find("apply ") != std::string::npos)
         {
             param = param.substr(6);
-            out << SpecApply(param);
+            out << SpecApply(param, talentsChanged);
             botAI->ResetStrategies();
         }
         else
@@ -91,6 +98,10 @@ bool ChangeTalentsAction::Execute(Event event)
     }
 
     botAI->TellMaster(out);
+
+    // #438: a new spec needs other gear (a healer put on healing PvP pieces), re-check what the bags hold
+    if (talentsChanged)
+        botAI->DoSpecificAction("equip upgrade", Event(), true);
 
     return true;
 }
@@ -131,7 +142,7 @@ std::string ChangeTalentsAction::SpecList()
     return out.str();
 }
 
-std::string ChangeTalentsAction::SpecPick(std::string param)
+std::string ChangeTalentsAction::SpecPick(std::string param, bool& picked)
 {
     int cls = bot->getClass();
     // int specFound = 0; //not used, line marked for removal.
@@ -147,6 +158,7 @@ std::string ChangeTalentsAction::SpecPick(std::string param)
 
             PlayerbotFactory factory(bot, bot->GetLevel());
             factory.InitGlyphs(false);
+            picked = true;
 
             std::ostringstream out;
             out << "Picking " << sPlayerbotAIConfig.PremadeSpecName[cls][specNo];
@@ -158,7 +170,7 @@ std::string ChangeTalentsAction::SpecPick(std::string param)
     return out.str();
 }
 
-std::string ChangeTalentsAction::SpecApply(std::string param)
+std::string ChangeTalentsAction::SpecApply(std::string param, bool& applied)
 {
     int cls = bot->getClass();
     std::ostringstream out;
@@ -169,6 +181,8 @@ std::string ChangeTalentsAction::SpecApply(std::string param)
         return out.str();
     }
     PlayerbotFactory::InitTalentsByParsedSpecLink(bot, parsedSpecLink, true);
+    PlayerbotFactory::SyncSpecNoWithTalents(bot);
+    applied = true;
     out << "Applying " << param;
     return out.str();
 }
