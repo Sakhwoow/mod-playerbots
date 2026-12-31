@@ -44,6 +44,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <unordered_set>
 
 // common bg positions
 Position const WS_WAITING_POS_HORDE_1 = {944.981f, 1423.478f, 345.434f, 6.18f};
@@ -5248,8 +5249,17 @@ constexpr float DS_PIPE_WEST_MAX_X = 1256.0f;
 constexpr float DS_PIPE_WEST_MIN_Y = 752.0f;
 constexpr float DS_PIPE_WEST_MAX_Y = 778.0f;
 
+// Task #434: the flush hits only units within 40 yd of the spout (spell 57405, radius 40) and the pipe tips are at
+// 37 yd, so a bot crowding at the very tip or stepped past it is not thrown. A bot has no gravity on the server: past
+// the tip (outside the pipe rectangle) it hangs in the air and the pipe check above never saw it (31.12.2026, x5: of
+// four bots of one team two were thrown and two were not in the log at all). Such a bot is dropped to the ground.
+constexpr float DS_AIR_MIN_ABOVE_GROUND = 2.5f;
+
 std::mutex dsPipeMutex;
 std::unordered_map<uint32, uint32> dsPipeOpenMs;  // arena instance id -> getMSTime() when first seen open
+// Task #434: bots whose position was already logged once in this arena instance (one line per bot per fight)
+std::unordered_map<uint32, std::unordered_set<ObjectGuid::LowType>> dsPipeLogged;
+Position const dsAirMark(0.0f, 0.0f, 0.0f, 0.0f);  // StuckOnPipe result for a bot in the air off the pipes
 
 // Returns the floor point below the tip when (x, y, z) is on a pipe, nullptr otherwise.
 Position const* DsPipeFloorPoint(float x, float y, float z)
@@ -5276,8 +5286,17 @@ uint32 DsPipeMsSinceOpen(uint32 instanceId)
     {
         // a new arena (or an old entry of a finished one with the same instance id): drop stale entries, start counting
         for (auto i = dsPipeOpenMs.begin(); i != dsPipeOpenMs.end();)
-            i = (getMSTimeDiff(i->second, now) > DS_PIPE_STALE_MS) ? dsPipeOpenMs.erase(i) : std::next(i);
+        {
+            if (getMSTimeDiff(i->second, now) > DS_PIPE_STALE_MS)
+            {
+                dsPipeLogged.erase(i->first);
+                i = dsPipeOpenMs.erase(i);
+            }
+            else
+                ++i;
+        }
         dsPipeOpenMs[instanceId] = now;
+        dsPipeLogged.erase(instanceId);
         return 0;
     }
     return getMSTimeDiff(it->second, now);
@@ -5345,6 +5364,58 @@ bool DsThrowLanding(Player* bot, float dirX, float dirY, float speedXY, float sp
     }
     return false;
 }
+
+// Task #434: true when the bot is in the Dalaran Sewers hall off the pipes and higher than DS_AIR_MIN_ABOVE_GROUND
+// above the ground below it (stepped past a pipe tip, or stopped halfway down). ground: the height below the bot.
+bool DsInAir(Player* bot, float& ground)
+{
+    float const x = bot->GetPositionX();
+    float const y = bot->GetPositionY();
+    float const z = bot->GetPositionZ();
+    ground = INVALID_HEIGHT;
+    if (x < DS_ARENA_MIN_X || x > DS_ARENA_MAX_X || y < DS_ARENA_MIN_Y || y > DS_ARENA_MAX_Y)
+        return false;
+    if (DsPipeFloorPoint(x, y, z) || bot->IsInWater() || bot->GetTransport() || bot->GetVehicle())
+        return false;
+    Map* map = bot->GetMap();
+    if (!map)
+        return false;
+    ground = map->GetHeight(bot->GetPhaseMask(), x, y, z + 0.5f, true, 50.0f);
+    return ground > INVALID_HEIGHT && z - ground > DS_AIR_MIN_ABOVE_GROUND;
+}
+
+// Task #434: once per bot and fight, where the bot is at the first check after the cleanup delay (all bots of the
+// arena, so that the next complaint has the positions of the bots that were not thrown).
+void DsLogFirstCheck(Player* bot, Battleground* bg, uint32 ms)
+{
+    {
+        std::lock_guard<std::mutex> lock(dsPipeMutex);
+        if (!dsPipeLogged[bg->GetInstanceID()].insert(bot->GetGUID().GetCounter()).second)
+            return;
+    }
+    float ground = INVALID_HEIGHT;
+    bool const air = DsInAir(bot, ground);
+    bool const pipe = DsPipeFloorPoint(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()) != nullptr;
+    LOG_INFO("playerbots",
+             "[DS247] check {} (team {}, arena {}) {} ms after the gates at {:.1f} {:.1f} {:.1f} ground {:.1f}{}{}",
+             bot->GetName(), uint32(bot->GetBgTeamId()), bg->GetInstanceID(), ms, bot->GetPositionX(),
+             bot->GetPositionY(), bot->GetPositionZ(), ground, pipe ? " on the pipe" : "", air ? " in the air" : "");
+}
+
+// The jump from the bot position to the landing point, lasting flightS. arc: speedZ' = g*T/2 gives the ballistic
+// curve of a throw (see ThrowOffPipe); without it a straight fall.
+void DsJumpTo(Player* bot, Position const& land, float flightS, bool arc)
+{
+    float const g = float(Movement::gravity);
+    float const len = bot->GetExactDist(land.GetPositionX(), land.GetPositionY(), land.GetPositionZ());
+    float const jumpSpeedXY = std::max(len / flightS, 0.2f);
+    float const jumpSpeedZ = arc ? g * flightS * 0.5f : 0.0f;
+
+    bot->StopMoving();
+    bot->GetMotionMaster()->Clear();
+    bot->GetMotionMaster()->MoveJump(land.GetPositionX(), land.GetPositionY(), land.GetPositionZ(), jumpSpeedXY,
+                                     jumpSpeedZ);
+}
 }  // namespace
 
 bool DsPipeCleanupAction::ThrowOffPipe(Player* bot, float dirX, float dirY, float speedXY, float speedZ,
@@ -5365,11 +5436,6 @@ bool DsPipeCleanupAction::ThrowOffPipe(Player* bot, float dirX, float dirY, floa
     // A parabolic spline from here to the landing point that lasts as long as the real flight. The core spline lifts
     // the straight line by amplitude * 4f(1-f) and MoveJump takes the amplitude from speedZ as speedZ^2 / 2g, so
     // speedZ' = g*T/2 gives amplitude g*T^2/8, exactly the ballistic curve; the velocity is the 3D length over T.
-    float const g = float(Movement::gravity);
-    float const len = bot->GetExactDist(land.GetPositionX(), land.GetPositionY(), land.GetPositionZ());
-    float const jumpSpeedXY = std::max(len / flightS, 0.2f);
-    float const jumpSpeedZ = g * flightS * 0.5f;
-
     LOG_INFO("playerbots",
              "[DS247] {} {} (arena {}) thrown from {:.1f} {:.1f} {:.1f} dir {:.2f} {:.2f} speed {:.1f} {:.1f} -> lands "
              "{:.1f} {:.1f} {:.1f} in {:.2f} s",
@@ -5377,10 +5443,7 @@ bool DsPipeCleanupAction::ThrowOffPipe(Player* bot, float dirX, float dirY, floa
              bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), dirX, dirY, speedXY, speedZ,
              land.GetPositionX(), land.GetPositionY(), land.GetPositionZ(), flightS);
 
-    bot->StopMoving();
-    bot->GetMotionMaster()->Clear();
-    bot->GetMotionMaster()->MoveJump(land.GetPositionX(), land.GetPositionY(), land.GetPositionZ(), jumpSpeedXY,
-                                     jumpSpeedZ);
+    DsJumpTo(bot, land, flightS, true);
     return true;
 }
 
@@ -5401,7 +5464,12 @@ Position const* DsPipeCleanupAction::StuckOnPipe(Player* bot, uint32* msSinceOpe
     if (bot->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) != NULL_MOTION_TYPE)
         return nullptr;
 
+    DsLogFirstCheck(bot, bg, ms);
+
     Position const* floor = DsPipeFloorPoint(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    float ground = INVALID_HEIGHT;
+    if (!floor && DsInAir(bot, ground))
+        floor = &dsAirMark;  // task #434: hangs in the air past a pipe tip
     if (floor && msSinceOpen)
         *msSinceOpen = ms;
     return floor;
@@ -5417,6 +5485,40 @@ bool DsPipeCleanupAction::Execute(Event /*event*/)
         return false;
 
     Battleground* bg = bot->GetBattleground();
+
+    // Task #434: a bot hanging in the air off the pipes falls straight down to the ground below it.
+    if (floor == &dsAirMark)
+    {
+        float const x = bot->GetPositionX();
+        float const y = bot->GetPositionY();
+        float const z = bot->GetPositionZ();
+        Position land;
+        float flightS = 0.0f;
+        if (DsThrowLanding(bot, 0.0f, 0.0f, 0.0f, 0.0f, land, flightS) && flightS >= 0.1f)
+        {
+            LOG_INFO("playerbots",
+                     "[DS247] air {} (team {}, arena {}) in the air {} ms after the gates, dropped from {:.1f} {:.1f} "
+                     "{:.1f} -> lands {:.1f} {:.1f} {:.1f} in {:.2f} s",
+                     bot->GetName(), uint32(bot->GetBgTeamId()), bg->GetInstanceID(), msSinceOpen, x, y, z,
+                     land.GetPositionX(), land.GetPositionY(), land.GetPositionZ(), flightS);
+            DsJumpTo(bot, land, flightS, false);
+            return true;
+        }
+
+        float ground = INVALID_HEIGHT;
+        if (!DsInAir(bot, ground))
+            return false;
+        float tx = x;
+        float ty = y;
+        float tz = ground;
+        bot->UpdateAllowedPositionZ(tx, ty, tz);
+        LOG_INFO("playerbots",
+                 "[DS247] air {} (arena {}) no landing point, teleported to the ground {:.1f} {:.1f} {:.1f}",
+                 bot->GetName(), bg->GetInstanceID(), tx, ty, tz);
+        bot->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TELEPORTED | AURA_INTERRUPT_FLAG_CHANGE_MAP);
+        bot->TeleportTo(bg->GetMapId(), tx, ty, tz, bot->GetOrientation());
+        return true;
+    }
 
     LOG_INFO("playerbots",
              "[DS247] {} (team {}, arena {}) still on the pipe {} ms after the gates at {:.1f} {:.1f} {:.1f}",

@@ -304,6 +304,7 @@ public:
     bool isUseful() override;
 
     // Floor point to put the bot on when it stands on a Dalaran Sewers pipe after the gates opened, else nullptr.
+    // Task #434: also non-null (a marker, not a point) when the bot hangs in the air off the pipes.
     static Position const* StuckOnPipe(Player* bot, uint32* msSinceOpen = nullptr);
 
     // Task #319: when the bot stands on a Dalaran Sewers pipe, compute where a player thrown with this velocity would
