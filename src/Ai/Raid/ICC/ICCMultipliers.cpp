@@ -658,13 +658,21 @@ float IccBpcAssistMultiplier::GetValue(Action* action)
 
     // Bomb assignment check (done early so it can override shadow prison stack limits), the same rule as
     // IccBpcKineticBombAction uses
-    bool const botAssignedToBomb = IccBpcAssignedKineticBomb(botAI) != nullptr;
+    Unit* const assignedBomb = IccBpcAssignedKineticBomb(botAI);
 
     // Bomb-assigned bot: block target switching and non-bomb BPC actions, allow combat rotation
-    if (botAssignedToBomb)
+    if (assignedBomb)
     {
         if (dynamic_cast<IccBpcKineticBombAction*>(action) || dynamic_cast<AvoidAoeAction*>(action))
             return 1.0f;
+
+        // A long cast, a channel or a pet summon started now would outlast the fall
+        if (IccBpcIsBombLow(assignedBomb) && dynamic_cast<CastSpellAction*>(action))
+            return 0.0f;
+
+        // The bomb action does the walking
+        if (dynamic_cast<ReachTargetAction*>(action))
+            return 0.0f;
 
         if (dynamic_cast<DpsAssistAction*>(action) || dynamic_cast<TankAssistAction*>(action) ||
             dynamic_cast<AttackRtiTargetAction*>(action) || dynamic_cast<IccBpcEmpoweredVortexAction*>(action) ||

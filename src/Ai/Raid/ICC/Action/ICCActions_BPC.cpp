@@ -15,6 +15,7 @@
 #include "Vehicle.h"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 
 static float const BPC_FLOOR_Z = 361.18222f;
@@ -1035,24 +1036,62 @@ bool IccBpcKineticBombAction::Execute(Event /*event*/)
     if (!assignedBomb)
         return false;
 
-    // Already attacking a valid bomb that's still low enough, keep going
-    if (Unit* currentTarget = AI_VALUE(Unit*, "current target"))
+    float const height = assignedBomb->GetPositionZ() - BPC_FLOOR_Z;
+    if (AI_VALUE(Unit*, "current target") != assignedBomb || height >= MAX_HEIGHT_DIFF)
     {
-        if (currentTarget == assignedBomb && currentTarget->IsAlive())
-        {
-            float const heightDiff = currentTarget->GetPositionZ() - BPC_FLOOR_Z;
-            if (heightDiff < MAX_HEIGHT_DIFF)
-                return false;
-        }
+        LOG_INFO("playerbots", "[BPC367] {} takes bomb {} distance {:.1f} height {:.1f}", bot->GetName(),
+                 assignedBomb->GetGUID().GetCounter(), bot->GetExactDist2d(assignedBomb), height);
+
+        bot->SetTarget(assignedBomb->GetGUID());
+        bot->SetFacingToObject(assignedBomb);
+        Attack(assignedBomb);
     }
 
-    LOG_INFO("playerbots", "[BPC367] {} takes bomb {} distance {:.1f} height {:.1f}", bot->GetName(),
-             assignedBomb->GetGUID().GetCounter(), bot->GetExactDist2d(assignedBomb),
-             assignedBomb->GetPositionZ() - BPC_FLOOR_Z);
+    if (IccBpcIsBombLow(assignedBomb) && ShootBomb(assignedBomb))
+        return true;
 
-    bot->SetTarget(assignedBomb->GetGUID());
-    bot->SetFacingToObject(assignedBomb);
-    Attack(assignedBomb);
+    return MoveUnderBomb(assignedBomb);
+}
+
+// Walks on the floor. A path to the bomb itself snaps to the balcony above and leads the bot out of the hall.
+bool IccBpcKineticBombAction::MoveUnderBomb(Unit* bomb)
+{
+    static float const MAX_BOMB_DIST = 22.0f;
+    static float const STAND_DIST = 18.0f;
+
+    float const dist = bot->GetExactDist2d(bomb);
+    if (dist <= MAX_BOMB_DIST)
+        return false;
+
+    float const scale = STAND_DIST / dist;
+    float const moveX = bomb->GetPositionX() + (bot->GetPositionX() - bomb->GetPositionX()) * scale;
+    float const moveY = bomb->GetPositionY() + (bot->GetPositionY() - bomb->GetPositionY()) * scale;
+    return MoveTo(bot->GetMapId(), moveX, moveY, BPC_FLOOR_Z, false, false, false, false,
+                  MovementPriority::MOVEMENT_COMBAT);
+}
+
+// Only a direct hit pushes the bomb up, and it falls from full height in under ten seconds, so instant and short
+// casts go first.
+bool IccBpcKineticBombAction::ShootBomb(Unit* bomb)
+{
+    static std::array<char const*, 17> const SHOTS = {
+        "arcane shot", "chimera shot", "steady shot",                // hunter
+        "ice lance", "fire blast", "scorch",                         // mage
+        "shadowburn", "conflagrate", "searing pain", "shadow bolt",  // warlock
+        "mind blast", "smite",                                       // priest
+        "moonfire", "wrath",                                         // druid
+        "earth shock", "flame shock", "lightning bolt"               // shaman
+    };
+
+    if (!bot->HasInArc(CAST_ANGLE_IN_FRONT, bomb))
+        bot->SetFacingToObject(bomb);
+
+    for (char const* shot : SHOTS)
+    {
+        if (botAI->CanCastSpell(shot, bomb) && botAI->CastSpell(shot, bomb))
+            return true;
+    }
+
     return false;
 }
 

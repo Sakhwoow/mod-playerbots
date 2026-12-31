@@ -695,5 +695,6 @@ Unit* IccBpcBallOfFlameVictim(Unit* searcher, Unit** ball = nullptr);
 bool IccBpcIsBallOfFlameVictim(Unit* searcher, Unit* member);
 // Blood Prince Council: the Kinetic Bomb this ranged damage bot has to keep in the air (nullptr if none)
 Unit* IccBpcAssignedKineticBomb(PlayerbotAI* botAI);
+bool IccBpcIsBombLow(Unit* bomb);
 
 #endif

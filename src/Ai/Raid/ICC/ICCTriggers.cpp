@@ -794,6 +794,12 @@ bool IccBpcIsBallOfFlameVictim(Unit* searcher, Unit* member)
     return false;
 }
 
+bool IccBpcIsBombLow(Unit* bomb)
+{
+    static float const LOW_HEIGHT = 22.0f;
+    return bomb && bomb->GetPositionZ() - ICC_BPC_CENTER_POSITION.GetPositionZ() < LOW_HEIGHT;
+}
+
 // One ranged damage bot per Kinetic Bomb, the lowest bomb first. A hunter used to get the bomb wherever he stood
 // and ran after it across the room, and a bot with more than 18 Shadow Prison stacks (its trigger is off) still
 // got it, so nobody shot it (#367). Now: the bot that already targets the bomb keeps it, then the bots that reach

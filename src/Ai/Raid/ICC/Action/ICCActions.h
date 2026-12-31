@@ -548,6 +548,10 @@ public:
     bool Execute(Event event) override;
 
     Unit* FindNearestBomb();
+
+private:
+    bool MoveUnderBomb(Unit* bomb);
+    bool ShootBomb(Unit* bomb);
 };
 
 class IccBpcBallOfFlameAction : public MovementAction
