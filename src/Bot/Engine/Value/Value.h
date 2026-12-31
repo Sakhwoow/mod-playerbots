@@ -306,6 +306,15 @@ public:
 
     std::string const Format() override;
     Unit* Get() override;
+    Unit* LazyGet() override;
+    void Set(Unit* unit) override;
+
+private:
+    Unit* Remember(Unit* unit);
+    Unit* Resolve();
+
+    // The cached unit may despawn before the next recalculation, so only its guid outlives the call.
+    ObjectGuid cachedGuid;
 };
 
 class CDPairCalculatedValue : public CalculatedValue<CreatureData const*>

@@ -5,6 +5,7 @@
  */
 
 #include "Value.h"
+#include "ObjectAccessor.h"
 #include "PerfMonitor.h"
 #include "Playerbots.h"
 #include "Timer.h"
@@ -125,27 +126,61 @@ Unit* UnitCalculatedValue::Get()
     {
         PerfMonitorOperation* pmo = sPerfMonitor.start(
             PERF_MON_VALUE, this->getName(), this->context ? &this->context->performanceStack : nullptr);
-        value = Calculate();
+        Unit* unit = Calculate();
         if (pmo)
             pmo->finish();
+        return Remember(unit);
     }
-    else
+
+    time_t now = getMSTime();
+    if (!lastCheckTime || now - lastCheckTime >= checkInterval)
     {
-        time_t now = getMSTime();
-        if (!lastCheckTime || now - lastCheckTime >= checkInterval)
-        {
-            lastCheckTime = now;
-            PerfMonitorOperation* pmo = sPerfMonitor.start(
-                PERF_MON_VALUE, this->getName(), this->context ? &this->context->performanceStack : nullptr);
-            value = Calculate();
-            if (pmo)
-                pmo->finish();
-        }
+        lastCheckTime = now;
+        PerfMonitorOperation* pmo = sPerfMonitor.start(
+            PERF_MON_VALUE, this->getName(), this->context ? &this->context->performanceStack : nullptr);
+        Unit* unit = Calculate();
+        if (pmo)
+            pmo->finish();
+        return Remember(unit);
     }
-    // Prevent crashing by InWorld check
-    if (value && value->IsInWorld())
-        return value;
-    return nullptr;
+
+    return Resolve();
+}
+
+Unit* UnitCalculatedValue::LazyGet()
+{
+    return lastCheckTime ? Resolve() : Get();
+}
+
+void UnitCalculatedValue::Set(Unit* unit)
+{
+    Remember(unit);
+}
+
+Unit* UnitCalculatedValue::Remember(Unit* unit)
+{
+    value = unit && unit->IsInWorld() ? unit : nullptr;
+    cachedGuid = value ? value->GetGUID() : ObjectGuid::Empty;
+    return value;
+}
+
+// Checking IsInWorld() on the cached pointer is not enough: the unit can already be deleted
+// and its memory reused by another object.
+Unit* UnitCalculatedValue::Resolve()
+{
+    value = nullptr;
+    if (!cachedGuid)
+        return nullptr;
+
+    if (cachedGuid.IsPlayer())
+        value = ObjectAccessor::FindPlayer(cachedGuid);
+    else if (bot->FindMap())
+        value = ObjectAccessor::GetUnit(*bot, cachedGuid);
+
+    if (value && !value->IsInWorld())
+        value = nullptr;
+
+    return value;
 }
 
 Unit* UnitManualSetValue::Get()
