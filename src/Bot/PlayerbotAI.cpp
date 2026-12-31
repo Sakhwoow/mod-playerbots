@@ -431,6 +431,30 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         spellInterruptRequested = false;
     }
 
+    // [GSB353] диагностика: бот-пассажир корабля в ЦЛК уходит вниз сквозь палубу. Какое действие и куда его ведёт
+    if (bot->GetMapId() == 631 && bot->GetTransport() && !bot->GetVehicle() && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const dst = bot->movespline->FinalDestination();
+        bool const local = bot->movespline->onTransport;
+        float const offZ = local ? bot->m_movementInfo.transport.pos.GetPositionZ() : bot->GetPositionZ();
+        if (dst.z < offZ - 6.0f)
+        {
+            static uint32 lines = 0;
+            if (lines < 400)
+            {
+                ++lines;
+                LastMovement& lm = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+                Unit* v = bot->GetVictim();
+                std::string const la = currentEngine ? currentEngine->GetLastAction() : "";
+                LOG_INFO("playerbots", "[GSB353] вниз {} ship {} at {:.1f} {:.1f} {:.1f} offZ {:.1f} local {} spline ({:.1f} {:.1f} {:.1f}) motion {} lastMove ({:.1f} {:.1f} {:.1f}) victim {} vz {:.1f} act {}",
+                         bot->GetName(), bot->GetTransport()->GetEntry(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), offZ, local,
+                         dst.x, dst.y, dst.z, uint32(bot->GetMotionMaster()->GetCurrentMovementGeneratorType()),
+                         lm.lastMoveToX, lm.lastMoveToY, lm.lastMoveToZ, v ? v->GetEntry() : 0, v ? v->GetPositionZ() : 0.0f,
+                         la.size() > 160 ? la.substr(la.size() - 160) : la);
+            }
+        }
+    }
+
     // Handle transport check delay
     if (nextTransportCheck > elapsed)
         nextTransportCheck -= elapsed;
