@@ -232,6 +232,7 @@ enum SpellIdsICC
     // Valithria Dreamwalker
     SPELL_DREAM_STATE                   = 70766,
     SPELL_EMERALD_VIGOR                 = 70873,
+    SPELL_TWISTED_NIGHTMARES            = 71941,
     SPELL_ACID_BURST                    = 70744,
 
     // Sindragosa

@@ -14,6 +14,7 @@
 #include "Timer.h"
 #include <algorithm>
 #include <map>
+#include <set>
 
 namespace
 {
@@ -246,6 +247,7 @@ std::optional<bool> IccValithriaShouldHealRaid(Player* bot)
 
     std::vector<ObjectGuid> healerGuids;
     std::vector<ObjectGuid> druidGuids;
+    std::set<ObjectGuid> stackedGuids;
     int healerCount = 0;
 
     for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
@@ -258,12 +260,22 @@ std::optional<bool> IccValithriaShouldHealRaid(Player* bot)
         {
             healerCount++;
             healerGuids.push_back(member->GetGUID());
+            if (member->HasAura(SPELL_EMERALD_VIGOR) || member->HasAura(SPELL_TWISTED_NIGHTMARES))
+                stackedGuids.insert(member->GetGUID());
             if (member->getClass() == CLASS_DRUID)
                 druidGuids.push_back(member->GetGUID());
         }
     }
 
-    std::sort(healerGuids.begin(), healerGuids.end());
+    // #302: raid healers are taken from the end of the list. When a druid dies, the vacancy must go to a
+    // healer without cloud stacks, otherwise the best Valithria healer stops using portals and loses them.
+    std::sort(healerGuids.begin(), healerGuids.end(),
+              [&stackedGuids](ObjectGuid const& a, ObjectGuid const& b)
+              {
+                  bool const aStacked = stackedGuids.count(a) != 0;
+                  bool const bStacked = stackedGuids.count(b) != 0;
+                  return aStacked != bStacked ? aStacked : a < b;
+              });
     std::sort(druidGuids.begin(), druidGuids.end());
 
     auto botGuidPos = std::find(healerGuids.begin(), healerGuids.end(), bot->GetGUID());

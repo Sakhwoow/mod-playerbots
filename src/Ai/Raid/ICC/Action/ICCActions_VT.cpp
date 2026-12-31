@@ -23,6 +23,8 @@ namespace
 // How long (ms) all bots stay at a cloud before advancing to the next one.
 // This window lets every portal bot teleport in and collect the cloud together.
 constexpr uint32 CLOUD_SYNC_WAIT_MS = 1000;
+constexpr uint32 SPELL_DREAM_PORTAL_VISUAL_PRE = 71304;
+constexpr uint32 SPELL_NIGHTMARE_PORTAL_VISUAL_PRE = 71986;
 
 // Diagnostic only (#293): one block per instance every 3 s while a bot sees
 // Valithria within 100 yards. One entry per raid member with phase mask, Dream
@@ -802,6 +804,18 @@ bool IccValithriaPortalAction::Execute(Event /*event*/)
 
     std::vector<Creature*> realPortals =
         IccGetCreaturesByEntries(bot, {NPC_DREAM_PORTAL, NPC_NIGHTMARE_PORTAL}, SEARCH_RANGE);
+
+    // #302: a pre-effect stays for 6 s after its portal has opened (the visual aura is gone by then).
+    // If another healer already took that portal, the claimed spot is empty: the bot kept waiting there
+    // while free portals were a few yards away, missed the wave and lost all cloud stacks.
+    if (!realPortals.empty())
+        preEffectPortals.erase(std::remove_if(preEffectPortals.begin(), preEffectPortals.end(),
+                                              [](Creature* p)
+                                              {
+                                                  return !p || (!p->HasAura(SPELL_DREAM_PORTAL_VISUAL_PRE) &&
+                                                                !p->HasAura(SPELL_NIGHTMARE_PORTAL_VISUAL_PRE));
+                                              }),
+                               preEffectPortals.end());
 
     // Evict stale claims BEFORE early-return so claims don't leak after fight.
     // Scope eviction to this instance only - other ICC instances have their
