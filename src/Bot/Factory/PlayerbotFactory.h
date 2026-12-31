@@ -72,6 +72,9 @@ public:
     uint32 InitTalentsTree(bool incremental = false, bool use_template = true, bool reset = false);
     static void InitTalentsBySpecNo(Player* bot, int specNo, bool reset);
     static void InitTalentsByParsedSpecLink(Player* bot, std::vector<std::vector<uint32>> parsedSpecLink, bool reset);
+    // #438: premade spec index closest to the active talents (-1 when nothing matches), and storing it as "specNo"
+    static int32 FindSpecNoByTalents(Player* bot, bool pvpOnly = false);
+    static void SyncSpecNoWithTalents(Player* bot);
     void InitAvailableSpells();
     static bool IsTrainerSpellAllowedForBot(Player* bot, Trainer::Trainer const* trainer,
                                              Trainer::Spell const* trainerSpell);

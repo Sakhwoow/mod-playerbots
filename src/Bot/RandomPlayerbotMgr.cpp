@@ -3359,7 +3359,18 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player* const bot)
     // which never fires because Randomize() exits early when InBattleground(). Fix it here.
     if (sPlayerbotAIConfig.randomBotArenaTeamMemberGuids.count(bot->GetGUID().GetRawValue()))
     {
-        if (!IsSpecPvp(bot->GetGUID().GetCounter(), bot->getClass()))
+        // #438: the PvP spec closest to the talents (a restoration shaman gets "resto pvp", not the first PvP
+        // spec "ele pvp"). Checked on every login, also when a PvP spec is already stored: bots that already
+        // carry a wrong PvP mark ("ele pvp" on a healer) get corrected. The first PvP spec stays the fallback
+        // only when no talents are learned yet.
+        uint32 const botId = bot->GetGUID().GetCounter();
+        int32 const pvpSpecNo = PlayerbotFactory::FindSpecNoByTalents(bot, true);
+        if (pvpSpecNo >= 0)
+        {
+            if (GetValue(botId, "specNo") != uint32(pvpSpecNo) + 1)
+                SetValue(botId, "specNo", uint32(pvpSpecNo) + 1);
+        }
+        else if (!IsSpecPvp(botId, bot->getClass()))
         {
             uint8 cls = bot->getClass();
             for (uint32 i = 0; i < MAX_SPECNO; ++i)
@@ -3367,7 +3378,7 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player* const bot)
                 std::string const& specName = sPlayerbotAIConfig.PremadeSpecName[cls][i];
                 if (!specName.empty() && specName.find("pvp") != std::string::npos)
                 {
-                    SetValue(bot->GetGUID().GetCounter(), "specNo", i + 1);
+                    SetValue(botId, "specNo", i + 1);
                     break;
                 }
             }

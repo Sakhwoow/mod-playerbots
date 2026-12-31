@@ -1812,6 +1812,85 @@ static bool IsAboveTalentExpansionLimit(Player* bot, uint32 row, uint32 col)
     return false;
 }
 
+// #438: "specNo" decides PvP gear weights (IsSpecPvp), but only "talents spec" writes it. After "talents switch",
+// "talents apply" or "talents autopick" it kept the old spec, so a bot moved to a healing PvP build still geared
+// as its previous spec. Pick the premade spec whose full build overlaps the active talents the most.
+int32 PlayerbotFactory::FindSpecNoByTalents(Player* bot, bool pvpOnly)
+{
+    if (!bot)
+        return -1;
+
+    uint8 const cls = bot->getClass();
+    uint32 const classMask = bot->getClassMask();
+    uint8 const activeSpec = bot->GetActiveSpec();
+
+    // learned rank of every class talent in the active spec, key: tab page, row, column
+    std::unordered_map<uint32, uint32> learned;
+    for (uint32 i = 0; i < sTalentStore.GetNumRows(); ++i)
+    {
+        TalentEntry const* talentInfo = sTalentStore.LookupEntry(i);
+        if (!talentInfo)
+            continue;
+
+        TalentTabEntry const* talentTabInfo = sTalentTabStore.LookupEntry(talentInfo->TalentTab);
+        if (!talentTabInfo || (classMask & talentTabInfo->ClassMask) == 0)
+            continue;
+
+        for (int32 rank = MAX_TALENT_RANK - 1; rank >= 0; --rank)
+        {
+            if (talentInfo->RankID[rank] && bot->HasTalent(talentInfo->RankID[rank], activeSpec))
+            {
+                learned[talentTabInfo->tabpage * 10000 + talentInfo->Row * 100 + talentInfo->Col] = rank + 1;
+                break;
+            }
+        }
+    }
+
+    if (learned.empty())
+        return -1;
+
+    uint32 const stored = sRandomPlayerbotMgr.GetValue(bot->GetGUID().GetCounter(), "specNo");
+    int32 best = -1;
+    uint32 bestScore = 0;
+    for (int32 specNo = 0; specNo < MAX_SPECNO; ++specNo)
+    {
+        std::string const& name = sPlayerbotAIConfig.PremadeSpecName[cls][specNo];
+        if (name.empty())
+            break;  // SpecList() and SpecPick() stop at the first empty name too
+
+        if (pvpOnly && name.find("pvp") == std::string::npos)
+            continue;
+
+        int32 level = 80;
+        while (level > 1 && sPlayerbotAIConfig.ParsedSpecLinkOrder[cls][specNo][level].empty())
+            --level;
+
+        uint32 score = 0;
+        for (std::vector<uint32> const& p : sPlayerbotAIConfig.ParsedSpecLinkOrder[cls][specNo][level])
+        {
+            auto it = learned.find(p[0] * 10000 + p[1] * 100 + p[2]);
+            if (it != learned.end())
+                score += std::min(it->second, p[3]);
+        }
+
+        // on a tie keep the spec that is already stored
+        if (score > bestScore || (score && score == bestScore && stored == uint32(specNo) + 1))
+        {
+            best = specNo;
+            bestScore = score;
+        }
+    }
+
+    return best;
+}
+
+void PlayerbotFactory::SyncSpecNoWithTalents(Player* bot)
+{
+    int32 const specNo = FindSpecNoByTalents(bot);
+    if (specNo >= 0)
+        sRandomPlayerbotMgr.SetValue(bot->GetGUID().GetCounter(), "specNo", uint32(specNo) + 1);
+}
+
 void PlayerbotFactory::InitTalentsBySpecNo(Player* bot, int specNo, bool reset)
 {
     if (reset)
