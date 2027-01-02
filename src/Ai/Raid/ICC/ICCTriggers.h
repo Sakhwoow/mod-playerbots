@@ -512,6 +512,13 @@ public:
     bool IsActive() override;
 };
 
+class IccBpcLeaveHallTrigger : public Trigger
+{
+public:
+    IccBpcLeaveHallTrigger(PlayerbotAI* botAI) : Trigger(botAI, "icc bpc leave hall") {}
+    bool IsActive() override;
+};
+
 class IccBpcBallOfFlameTrigger : public Trigger
 {
 public:

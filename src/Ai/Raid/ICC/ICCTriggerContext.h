@@ -52,6 +52,7 @@ public:
         creators["icc bpc empowered vortex"] = &RaidIccTriggerContext::icc_bpc_empowered_vortex;
         creators["icc bpc kinetic bomb"] = &RaidIccTriggerContext::icc_bpc_kinetic_bomb;
         creators["icc bpc ball of flame"] = &RaidIccTriggerContext::icc_bpc_ball_of_flame;
+        creators["icc bpc leave hall"] = &RaidIccTriggerContext::icc_bpc_leave_hall;
 
         creators["icc bql group position"] = &RaidIccTriggerContext::icc_bql_group_position;
         creators["icc bql pact of darkfallen"] = &RaidIccTriggerContext::icc_bql_pact_of_darkfallen;
@@ -120,6 +121,7 @@ private:
     static Trigger* icc_bpc_empowered_vortex(PlayerbotAI* botAI) { return new IccBpcEmpoweredVortexTrigger(botAI); }
     static Trigger* icc_bpc_kinetic_bomb(PlayerbotAI* botAI) { return new IccBpcKineticBombTrigger(botAI); }
     static Trigger* icc_bpc_ball_of_flame(PlayerbotAI* botAI) { return new IccBpcBallOfFlameTrigger(botAI); }
+    static Trigger* icc_bpc_leave_hall(PlayerbotAI* botAI) { return new IccBpcLeaveHallTrigger(botAI); }
 
     static Trigger* icc_bql_group_position(PlayerbotAI* botAI) { return new IccBqlGroupPositionTrigger(botAI); }
     static Trigger* icc_bql_pact_of_darkfallen(PlayerbotAI* botAI) { return new IccBqlPactOfDarkfallenTrigger(botAI); }

@@ -109,6 +109,9 @@ void RaidIccStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("icc bpc ball of flame",
                         { NextAction("icc bpc ball of flame", ACTION_RAID + 7) }));
 
+    triggers.push_back(new TriggerNode("icc bpc leave hall",
+                        { NextAction("icc bpc leave hall", ACTION_RAID + 8) }));
+
     //BQL
     triggers.push_back(new TriggerNode("icc bql group position",
         { NextAction("icc bql group position", ACTION_RAID) }));

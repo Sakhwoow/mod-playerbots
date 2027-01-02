@@ -550,6 +550,14 @@ public:
     Unit* FindNearestBomb();
 };
 
+class IccBpcLeaveHallAction : public MovementAction
+{
+public:
+    IccBpcLeaveHallAction(PlayerbotAI* botAI)
+        : MovementAction(botAI, "icc bpc leave hall") {}
+    bool Execute(Event event) override;
+};
+
 class IccBpcBallOfFlameAction : public MovementAction
 {
 public:

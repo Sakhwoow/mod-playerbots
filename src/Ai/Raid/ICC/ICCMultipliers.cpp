@@ -577,6 +577,10 @@ static bool IccBpcValanarPlaceHold(PlayerbotAI* botAI, Player* bot, Unit* valana
 
 float IccBpcAssistMultiplier::GetValue(Action* action)
 {
+    // #398: the return into the hall must not be held by the place-hold or bomb rules below.
+    if (dynamic_cast<IccBpcLeaveHallAction*>(action))
+        return 1.0f;
+
     if (dynamic_cast<MovementAction*>(action) && !dynamic_cast<AttackAction*>(action) &&
         IccBpcValanarPlaceHold(botAI, bot, AI_VALUE2(Unit*, "find target", "prince valanar"), action))
         return 0.0f;

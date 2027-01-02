@@ -646,6 +646,33 @@ bool IccBpcKelesethTankTrigger::IsActive()
     return true;
 }
 
+// #398: the navmesh does not know door objects, so a bot that moves on its own walks through a closed Crimson Hall
+// door and pulls the corridor behind it (02.01 05:16, a shaman stood at y 2703 south of the door at y 2710, three
+// Darkfallen fought it). Hall bounds are the ones of spell_blood_council_summon_shadow_resonance in the core.
+// Works only once a prince fights, so the bots waiting at the entrance before the pull are not touched.
+bool IccBpcLeaveHallTrigger::IsActive()
+{
+    if (!bot->IsAlive())
+        return false;
+
+    float const x = bot->GetPositionX();
+    float const y = bot->GetPositionY();
+    if (x > 4585.0f && y > 2716.0f && y < 2822.0f)
+        return false;
+
+    if (bot->GetExactDist2d(ICC_BPC_CENTER_POSITION) > 120.0f)
+        return false;
+
+    for (char const* name : {"prince valanar", "prince taldaram", "prince keleseth"})
+    {
+        Unit* prince = AI_VALUE2(Unit*, "find target", name);
+        if (prince && prince->IsAlive() && prince->IsInCombat())
+            return true;
+    }
+
+    return false;
+}
+
 bool IccBpcMainTankTrigger::IsActive()
 {
     if (!PlayerbotAI::IsTank(bot))

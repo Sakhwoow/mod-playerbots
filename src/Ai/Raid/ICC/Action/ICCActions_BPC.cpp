@@ -1014,6 +1014,30 @@ bool IccBpcEmpoweredVortexAction::HandleEmpoweredVortexSpread()
     return false;
 }
 
+// #398: brings a bot that left the Crimson Hall during the fight back to the hall (see IccBpcLeaveHallTrigger).
+bool IccBpcLeaveHallAction::Execute(Event /*event*/)
+{
+    static float const RETURN_DIST = 28.0f;
+    float const cx = ICC_BPC_CENTER_POSITION.GetPositionX();
+    float const cy = ICC_BPC_CENTER_POSITION.GetPositionY();
+    float const dx = bot->GetPositionX() - cx;
+    float const dy = bot->GetPositionY() - cy;
+    float const len = std::sqrt(dx * dx + dy * dy);
+    if (len < 1.0f)
+        return false;
+
+    float const fromX = bot->GetPositionX();
+    float const fromY = bot->GetPositionY();
+    if (!MoveTo(bot->GetMapId(), cx + dx / len * RETURN_DIST, cy + dy / len * RETURN_DIST,
+                ICC_BPC_CENTER_POSITION.GetPositionZ(), false, false, false, true,
+                MovementPriority::MOVEMENT_FORCED))
+        return false;
+
+    LOG_INFO("playerbots", "[BPC398] {} leaves the hall at {:.0f},{:.0f}, back to the centre", bot->GetName(),
+             fromX, fromY);
+    return true;
+}
+
 bool IccBpcKineticBombAction::Execute(Event /*event*/)
 {
     if (!PlayerbotAI::IsRangedDps(bot))
